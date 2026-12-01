@@ -281,6 +281,22 @@ func TestLoginWithJSON(t *testing.T) {
 	}
 }
 
+func TestAPILogout(t *testing.T) {
+	app := newTestApp(t)
+	app.postForm(t, "/api/register", url.Values{
+		"username": {"erin"}, "email": {"erin@example.com"},
+		"password": {"pw"}, "password2": {"pw"},
+	})
+
+	status, body := app.get(t, "/api/logout")
+	if status != http.StatusOK || !strings.Contains(body, `"message":"Logged out"`) {
+		t.Fatalf("/api/logout: status %d, body %q", status, body)
+	}
+	if _, body := app.get(t, "/"); strings.Contains(body, "Log out") {
+		t.Fatal("still logged in after /api/logout")
+	}
+}
+
 func TestRegisterErrors(t *testing.T) {
 	app := newTestApp(t)
 	valid := url.Values{
