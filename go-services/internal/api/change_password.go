@@ -28,6 +28,14 @@ func renderChangePassword(w http.ResponseWriter, user *templates.User, msg strin
 }
 
 // ChangePasswordHandler serves the change-password page (GET /change-password).
+//
+// @Summary     Change password page
+// @Description Users flagged after the breach are sent here from every other page.
+// @Tags        pages
+// @Produce     html
+// @Success     200 {string} string "HTML page"
+// @Success     303 {string} string "Not logged in, redirect to /login"
+// @Router      /change-password [get]
 func ChangePasswordHandler(w http.ResponseWriter, r *http.Request) {
 	user := currentUser(r)
 	if user == nil {
@@ -40,6 +48,17 @@ func ChangePasswordHandler(w http.ResponseWriter, r *http.Request) {
 // ChangePasswordSubmitHandler handles POST /change-password: verifies the
 // current password, stores a bcrypt hash of the new one and clears the
 // must_change_password flag.
+//
+// @Summary  Change password
+// @Tags     auth
+// @Accept   x-www-form-urlencoded
+// @Produce  html
+// @Param    current_password formData string true "Current password"
+// @Param    new_password     formData string true "New password"
+// @Param    new_password2    formData string true "Must equal new_password"
+// @Success  303 {string} string "Password changed, redirect to /search"
+// @Failure  400 {string} string "Validation error (HTML page)"
+// @Router   /change-password [post]
 func ChangePasswordSubmitHandler(db *sql.DB) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		user := currentUser(r)

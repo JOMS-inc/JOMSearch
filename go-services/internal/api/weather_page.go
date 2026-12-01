@@ -79,6 +79,14 @@ func NewWeatherPageData(ctx context.Context, cityName string) WeatherPageData {
 	return data
 }
 
+// WeatherPage serves the weather page (GET /weather).
+//
+// @Summary  Weather page
+// @Tags     pages
+// @Produce  html
+// @Param    city query string false "City name"
+// @Success  200 {string} string "HTML page"
+// @Router   /weather [get]
 func WeatherPage(w http.ResponseWriter, r *http.Request) {
 	data := NewWeatherPageData(r.Context(), r.URL.Query().Get("city"))
 	data.User = currentUser(r)

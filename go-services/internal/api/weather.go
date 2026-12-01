@@ -44,6 +44,17 @@ type WeatherResponse struct {
 }
 
 // Weather handles GET /api/weather?lat=55.67&lon=12.56
+//
+// @Summary     Weather
+// @Description Current weather from Open-Meteo. Defaults to Copenhagen.
+// @Tags        api
+// @Produce     json
+// @Param       lat query number false "Latitude"  minimum(-90)  maximum(90)  default(55.6761)
+// @Param       lon query number false "Longitude" minimum(-180) maximum(180) default(12.5683)
+// @Success     200 {object} WeatherResponse
+// @Failure     400 {string} string "invalid lat / invalid lon"
+// @Failure     502 {string} string "weather service unavailable"
+// @Router      /api/weather [get]
 func Weather(w http.ResponseWriter, r *http.Request) {
 	lat, lon := defaultLat, defaultLon
 

@@ -25,6 +25,16 @@ type SearchResponse struct {
 }
 
 // SearchHandler håndterer GET /api/search og returnerer JSON-søgeresultater.
+//
+// @Summary     Search
+// @Description Full-text search over the pages table. Every search is logged for the crawler.
+// @Tags        api
+// @Produce     json
+// @Param       q        query string false "Search query. Empty returns no results."
+// @Param       language query string false "Language" Enums(en, da) default(en)
+// @Success     200 {object} SearchResponse
+// @Failure     500 {string} string "database error"
+// @Router      /api/search [get]
 func SearchHandler(db *sql.DB) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query().Get("q")
