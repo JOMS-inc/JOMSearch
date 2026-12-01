@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Design discussions
+    url: https://github.com/JOMS-inc/JOMSearch/discussions
+    about: Bigger design choices (database, tools, architecture) are discussed publicly in GitHub Discussions.
