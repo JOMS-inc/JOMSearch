@@ -31,7 +31,7 @@ div.page {
   min-height: 100vh;
 }
 
-div.page div.body {
+div.page .body {
   flex: 1;
   width: 100%;
   max-width: 800px;
@@ -39,11 +39,12 @@ div.page div.body {
   padding: 20px;
 }
 
-div.page div.footer {
+div.page .footer {
   display: flex;
   justify-content: space-between;
   background: #eee;
-  color: #888;
+  /* #888 on #eee was 3.0:1; WCAG AA needs 4.5:1 for small text */
+  color: #555;
   padding: 10px 20px;
   font-size: 12px;
   border-top: 1px solid #ddd;
