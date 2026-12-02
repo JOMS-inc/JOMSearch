@@ -23,6 +23,12 @@ type loginPageData struct {
 }
 
 // LoginHandler serves the login page (GET /login).
+//
+// @Summary  Login page
+// @Tags     pages
+// @Produce  html
+// @Success  200 {string} string "HTML page"
+// @Router   /login [get]
 func LoginHandler(w http.ResponseWriter, r *http.Request) {
 	if user := currentUser(r); user != nil {
 		http.Redirect(w, r, "/search", http.StatusSeeOther)
@@ -38,6 +44,18 @@ func LoginHandler(w http.ResponseWriter, r *http.Request) {
 
 // LoginSubmitHandler handles the login form submission (POST /login):
 // verifies credentials, starts a session, and redirects to /search.
+//
+// @Summary     Login
+// @Description Legacy MD5 password hashes are upgraded to bcrypt on success. Also accepts a JSON object body.
+// @Tags        auth
+// @Accept      x-www-form-urlencoded,json
+// @Produce     html
+// @Param       username formData string true "Username"
+// @Param       password formData string true "Password"
+// @Success     303 {string} string "Logged in, redirect to /search (or /change-password)"
+// @Failure     400 {string} string "Invalid credentials or missing fields (HTML page)"
+// @Router      /login [post]
+// @Router      /api/login [post]
 func LoginSubmitHandler(db *sql.DB) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if user := currentUser(r); user != nil {

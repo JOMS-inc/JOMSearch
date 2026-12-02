@@ -24,6 +24,13 @@ type registerPageData struct {
 }
 
 // RegisterHandler serves the registration page (GET /register).
+//
+// @Summary  Registration page
+// @Tags     pages
+// @Produce  html
+// @Success  200 {string} string "HTML page"
+// @Success  303 {string} string "Already logged in, redirect to /search"
+// @Router   /register [get]
 func RegisterHandler(w http.ResponseWriter, r *http.Request) {
 	if user := currentUser(r); user != nil {
 		http.Redirect(w, r, "/search", http.StatusSeeOther)
@@ -40,6 +47,21 @@ func RegisterHandler(w http.ResponseWriter, r *http.Request) {
 // RegisterSubmitHandler handles the registration form submission
 // (POST /api/register): validates input, hashes the password, creates
 // the user, starts a session, and redirects to /search.
+//
+// @Summary     Register
+// @Description Creates the user and logs them in. Also accepts a JSON object body.
+// @Tags        auth
+// @Accept      x-www-form-urlencoded,json
+// @Produce     html
+// @Param       username  formData string true "Username"
+// @Param       email     formData string true "Email"
+// @Param       password  formData string true "Password"
+// @Param       password2 formData string true "Must equal password"
+// @Success     303 {string} string "Registered and logged in, redirect to /search"
+// @Failure     400 {string} string "bad form"
+// @Failure     409 {string} string "Username or email already taken (HTML page)"
+// @Failure     422 {string} string "Missing fields or passwords differ (HTML page)"
+// @Router      /api/register [post]
 func RegisterSubmitHandler(db *sql.DB) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if user := currentUser(r); user != nil {

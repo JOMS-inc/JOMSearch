@@ -1,0 +1,49 @@
+name: Bug report
+description: Something on jomsearch.dk or in the code does not work as expected
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you see, and what did you expect instead?
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Go to https://jomsearch.dk/search?q=...
+        2. Click ...
+        3. See error
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where?
+      options:
+        - Production (jomsearch.dk)
+        - Local dev stack
+        - CI / CD pipeline
+        - Crawler
+        - Monitoring (Prometheus / Grafana)
+    validations:
+      required: true
+  - type: dropdown
+    id: severity
+    attributes:
+      label: Severity (see SLA.md)
+      options:
+        - Critical - site down or data at risk
+        - High - a main feature is broken
+        - Medium - feature works partly
+        - Low - wrong result, layout bug, typo
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs, screenshots or failing workflow run
+      render: shell

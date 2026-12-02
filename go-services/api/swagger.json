@@ -1,0 +1,800 @@
+{
+    "components": {
+        "schemas": {
+            "api.AuthResponse": {
+                "properties": {
+                    "message": {
+                        "type": "string"
+                    },
+                    "statusCode": {
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
+            "api.SearchResponse": {
+                "properties": {
+                    "search_results": {
+                        "items": {
+                            "$ref": "#/components/schemas/api.SearchResult"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    }
+                },
+                "type": "object"
+            },
+            "api.SearchResult": {
+                "properties": {
+                    "description": {
+                        "type": "string"
+                    },
+                    "title": {
+                        "type": "string"
+                    },
+                    "url": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "api.WeatherResponse": {
+                "properties": {
+                    "latitude": {
+                        "type": "number"
+                    },
+                    "longitude": {
+                        "type": "number"
+                    },
+                    "temperature_c": {
+                        "type": "number"
+                    },
+                    "time": {
+                        "type": "string"
+                    },
+                    "weather_code": {
+                        "type": "integer"
+                    },
+                    "wind_speed_kmh": {
+                        "type": "number"
+                    }
+                },
+                "type": "object"
+            }
+        }
+    },
+    "info": {
+        "description": "Wikipedia search engine (English and Danish). Routes under /api return JSON; the rest are HTML pages.",
+        "title": "JOMSearch",
+        "version": "1.2.0"
+    },
+    "externalDocs": {
+        "description": "",
+        "url": ""
+    },
+    "paths": {
+        "/": {
+            "get": {
+                "description": "HTML search page. / and /search are the same handler.",
+                "parameters": [
+                    {
+                        "description": "Search query",
+                        "in": "query",
+                        "name": "q",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Language",
+                        "in": "query",
+                        "name": "language",
+                        "schema": {
+                            "default": "en",
+                            "enum": [
+                                "en",
+                                "da"
+                            ],
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "text/html": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "HTML page"
+                    }
+                },
+                "summary": "Search page",
+                "tags": [
+                    "pages"
+                ]
+            }
+        },
+        "/about": {
+            "get": {
+                "responses": {
+                    "200": {
+                        "content": {
+                            "text/html": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "HTML page"
+                    }
+                },
+                "summary": "About page",
+                "tags": [
+                    "pages"
+                ]
+            }
+        },
+        "/api/login": {
+            "post": {
+                "description": "Legacy MD5 password hashes are upgraded to bcrypt on success. Also accepts a JSON object body.",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object"
+                            }
+                        },
+                        "application/x-www-form-urlencoded": {
+                            "schema": {
+                                "properties": {
+                                    "password": {
+                                        "description": "Password",
+                                        "type": "string"
+                                    },
+                                    "username": {
+                                        "description": "Username",
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "username",
+                                    "password"
+                                ],
+                                "type": "object"
+                            }
+                        }
+                    },
+                    "description": "Username",
+                    "required": true
+                },
+                "responses": {
+                    "303": {
+                        "content": {
+                            "text/html": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "Logged in, redirect to /search (or /change-password)"
+                    },
+                    "400": {
+                        "content": {
+                            "text/html": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "Invalid credentials or missing fields (HTML page)"
+                    }
+                },
+                "summary": "Login",
+                "tags": [
+                    "auth"
+                ]
+            }
+        },
+        "/api/logout": {
+            "get": {
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.AuthResponse"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    }
+                },
+                "summary": "Logout",
+                "tags": [
+                    "auth"
+                ]
+            }
+        },
+        "/api/register": {
+            "post": {
+                "description": "Creates the user and logs them in. Also accepts a JSON object body.",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object"
+                            }
+                        },
+                        "application/x-www-form-urlencoded": {
+                            "schema": {
+                                "properties": {
+                                    "email": {
+                                        "description": "Email",
+                                        "type": "string"
+                                    },
+                                    "password": {
+                                        "description": "Password",
+                                        "type": "string"
+                                    },
+                                    "password2": {
+                                        "description": "Must equal password",
+                                        "type": "string"
+                                    },
+                                    "username": {
+                                        "description": "Username",
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "username",
+                                    "email",
+                                    "password",
+                                    "password2"
+                                ],
+                                "type": "object"
+                            }
+                        }
+                    },
+                    "description": "Username",
+                    "required": true
+                },
+                "responses": {
+                    "303": {
+                        "content": {
+                            "text/html": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "Registered and logged in, redirect to /search"
+                    },
+                    "400": {
+                        "content": {
+                            "text/html": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "bad form"
+                    },
+                    "409": {
+                        "content": {
+                            "text/html": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "Username or email already taken (HTML page)"
+                    },
+                    "422": {
+                        "content": {
+                            "text/html": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "Missing fields or passwords differ (HTML page)"
+                    }
+                },
+                "summary": "Register",
+                "tags": [
+                    "auth"
+                ]
+            }
+        },
+        "/api/search": {
+            "get": {
+                "description": "Full-text search over the pages table. Every search is logged for the crawler.",
+                "parameters": [
+                    {
+                        "description": "Search query. Empty returns no results.",
+                        "in": "query",
+                        "name": "q",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Language",
+                        "in": "query",
+                        "name": "language",
+                        "schema": {
+                            "default": "en",
+                            "enum": [
+                                "en",
+                                "da"
+                            ],
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.SearchResponse"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "500": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "database error"
+                    }
+                },
+                "summary": "Search",
+                "tags": [
+                    "api"
+                ]
+            }
+        },
+        "/api/weather": {
+            "get": {
+                "description": "Current weather from Open-Meteo. Defaults to Copenhagen.",
+                "parameters": [
+                    {
+                        "description": "Latitude",
+                        "in": "query",
+                        "name": "lat",
+                        "schema": {
+                            "default": 55.6761,
+                            "maximum": 90,
+                            "minimum": -90,
+                            "type": "number"
+                        }
+                    },
+                    {
+                        "description": "Longitude",
+                        "in": "query",
+                        "name": "lon",
+                        "schema": {
+                            "default": 12.5683,
+                            "maximum": 180,
+                            "minimum": -180,
+                            "type": "number"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.WeatherResponse"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "invalid lat / invalid lon"
+                    },
+                    "502": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "weather service unavailable"
+                    }
+                },
+                "summary": "Weather",
+                "tags": [
+                    "api"
+                ]
+            }
+        },
+        "/change-password": {
+            "get": {
+                "description": "Users flagged after the breach are sent here from every other page.",
+                "responses": {
+                    "200": {
+                        "content": {
+                            "text/html": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "HTML page"
+                    },
+                    "303": {
+                        "content": {
+                            "text/html": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "Not logged in, redirect to /login"
+                    }
+                },
+                "summary": "Change password page",
+                "tags": [
+                    "pages"
+                ]
+            },
+            "post": {
+                "requestBody": {
+                    "content": {
+                        "application/x-www-form-urlencoded": {
+                            "schema": {
+                                "properties": {
+                                    "current_password": {
+                                        "description": "Current password",
+                                        "type": "string"
+                                    },
+                                    "new_password": {
+                                        "description": "New password",
+                                        "type": "string"
+                                    },
+                                    "new_password2": {
+                                        "description": "Must equal new_password",
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "current_password",
+                                    "new_password",
+                                    "new_password2"
+                                ],
+                                "type": "object"
+                            }
+                        }
+                    },
+                    "description": "Current password",
+                    "required": true
+                },
+                "responses": {
+                    "303": {
+                        "content": {
+                            "text/html": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "Password changed, redirect to /search"
+                    },
+                    "400": {
+                        "content": {
+                            "text/html": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "Validation error (HTML page)"
+                    }
+                },
+                "summary": "Change password",
+                "tags": [
+                    "auth"
+                ]
+            }
+        },
+        "/go": {
+            "get": {
+                "description": "Counts the click and redirects to the stored page URL.",
+                "parameters": [
+                    {
+                        "description": "URL of a page in the index",
+                        "in": "query",
+                        "name": "url",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Position of the result in the list",
+                        "in": "query",
+                        "name": "rank",
+                        "schema": {
+                            "type": "integer"
+                        }
+                    }
+                ],
+                "responses": {
+                    "303": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "Redirect to the page"
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "unknown url"
+                    }
+                },
+                "summary": "Follow a search result",
+                "tags": [
+                    "pages"
+                ]
+            }
+        },
+        "/health": {
+            "get": {
+                "responses": {
+                    "200": {
+                        "content": {
+                            "text/plain": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "ok"
+                    }
+                },
+                "summary": "Health check",
+                "tags": [
+                    "ops"
+                ]
+            }
+        },
+        "/login": {
+            "get": {
+                "responses": {
+                    "200": {
+                        "content": {
+                            "text/html": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "HTML page"
+                    }
+                },
+                "summary": "Login page",
+                "tags": [
+                    "pages"
+                ]
+            },
+            "post": {
+                "description": "Legacy MD5 password hashes are upgraded to bcrypt on success. Also accepts a JSON object body.",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object"
+                            }
+                        },
+                        "application/x-www-form-urlencoded": {
+                            "schema": {
+                                "properties": {
+                                    "password": {
+                                        "description": "Password",
+                                        "type": "string"
+                                    },
+                                    "username": {
+                                        "description": "Username",
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "username",
+                                    "password"
+                                ],
+                                "type": "object"
+                            }
+                        }
+                    },
+                    "description": "Username",
+                    "required": true
+                },
+                "responses": {
+                    "303": {
+                        "content": {
+                            "text/html": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "Logged in, redirect to /search (or /change-password)"
+                    },
+                    "400": {
+                        "content": {
+                            "text/html": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "Invalid credentials or missing fields (HTML page)"
+                    }
+                },
+                "summary": "Login",
+                "tags": [
+                    "auth"
+                ]
+            }
+        },
+        "/logout": {
+            "get": {
+                "responses": {
+                    "303": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "Session cleared, redirect to /login"
+                    }
+                },
+                "summary": "Logout page",
+                "tags": [
+                    "pages"
+                ]
+            }
+        },
+        "/register": {
+            "get": {
+                "responses": {
+                    "200": {
+                        "content": {
+                            "text/html": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "HTML page"
+                    },
+                    "303": {
+                        "content": {
+                            "text/html": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "Already logged in, redirect to /search"
+                    }
+                },
+                "summary": "Registration page",
+                "tags": [
+                    "pages"
+                ]
+            }
+        },
+        "/search": {
+            "get": {
+                "description": "HTML search page. / and /search are the same handler.",
+                "parameters": [
+                    {
+                        "description": "Search query",
+                        "in": "query",
+                        "name": "q",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Language",
+                        "in": "query",
+                        "name": "language",
+                        "schema": {
+                            "default": "en",
+                            "enum": [
+                                "en",
+                                "da"
+                            ],
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "text/html": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "HTML page"
+                    }
+                },
+                "summary": "Search page",
+                "tags": [
+                    "pages"
+                ]
+            }
+        },
+        "/weather": {
+            "get": {
+                "parameters": [
+                    {
+                        "description": "City name",
+                        "in": "query",
+                        "name": "city",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "text/html": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "HTML page"
+                    }
+                },
+                "summary": "Weather page",
+                "tags": [
+                    "pages"
+                ]
+            }
+        }
+    },
+    "openapi": "3.1.0",
+    "servers": [
+        {
+            "url": "https://jomsearch.dk"
+        }
+    ]
+}

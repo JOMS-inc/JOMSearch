@@ -23,7 +23,7 @@ func RequirePasswordChange(next http.Handler) http.Handler {
 
 func passwordChangeExempt(path string) bool {
 	switch path {
-	case "/change-password", "/logout", "/health":
+	case "/change-password", "/logout", "/api/logout", "/health":
 		return true
 	}
 	return strings.HasPrefix(path, "/static/")

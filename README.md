@@ -24,6 +24,8 @@ More detail:
 - [testing.md](testing.md): which kinds of tests we have and why.
 - [monitoring.md](monitoring.md): Prometheus and Grafana, which user metrics we collect and why.
 - [branching_strategy.md](branching_strategy.md): how we use branches.
+- [deployment.md](deployment.md): how a deploy works, the deployment strategies we considered and how we would scale.
+- [go-services/api/swagger.json](go-services/api/swagger.json): the OpenAPI 3.1 spec, generated with [swag](https://github.com/swaggo/swag) from the `// @Router` annotations on the handlers. Regenerate with `go generate ./cmd/search-api` (from `go-services/`). CI fails if it is out of date, and `TestOpenAPISpecMatchesRoutes` fails if a documented route is not registered.
 
 ## Running with Docker
 

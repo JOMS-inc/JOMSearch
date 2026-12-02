@@ -11,6 +11,12 @@ import (
 	"github.com/JOMS-inc/JOMSearch/go-services/internal/searchlog"
 )
 
+//go:generate go run github.com/swaggo/swag/v2/cmd/swag@v2.0.0-rc6 init --v3.1 -g main.go -d ./,../../internal/api -o ../../api --ot json
+
+// @title       JOMSearch
+// @version     1.2.0
+// @description Wikipedia search engine (English and Danish). Routes under /api return JSON; the rest are HTML pages.
+// @servers.url https://jomsearch.dk
 func main() {
 	dbURL := getEnv("DATABASE_URL", "postgres://postgres:postgres@localhost:5432/jomsearch?sslmode=disable")
 	port := getEnv("PORT", "8080")
@@ -35,9 +41,7 @@ func main() {
 	api.SetSearchLogger(searchLogger)
 
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte("ok"))
-	})
+	mux.HandleFunc("GET /health", health)
 
 	api.RegisterRoutes(mux, conn)
 	api.RegisterSearchRoutes(mux, conn)
@@ -54,6 +58,17 @@ func main() {
 
 	log.Println("listening on :" + port)
 	log.Fatal(http.ListenAndServe(":"+port, api.Instrument(api.RequirePasswordChange(mux))))
+}
+
+// health answers "ok". The smoke test and the Postman monitor use it.
+//
+// @Summary  Health check
+// @Tags     ops
+// @Produce  plain
+// @Success  200 {string} string "ok"
+// @Router   /health [get]
+func health(w http.ResponseWriter, r *http.Request) {
+	w.Write([]byte("ok"))
 }
 
 // getEnv returns the value of the environment variable key, or fallback if it is unset.

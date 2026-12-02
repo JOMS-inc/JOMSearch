@@ -60,6 +60,16 @@ jobs:
       - name: Build
         run: go build ./...
 
+      # The OpenAPI spec is generated from the handler annotations (swag).
+      # Regenerate it and fail if the committed copy is out of date.
+      - name: Check OpenAPI spec is up to date
+        run: |
+          go generate ./cmd/search-api
+          if ! git diff --exit-code -- api/swagger.json; then
+            echo "api/swagger.json is out of date. Run 'go generate ./cmd/search-api' in go-services/ and commit it."
+            exit 1
+          fi
+
       - name: Test
         run: go test -race -cover ./...
 
