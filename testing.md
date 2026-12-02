@@ -19,8 +19,10 @@ We set up a variety of test types instead of covering one type exhaustively. Tes
 | Integration | Real router, handlers, templates, sessions and a real PostgreSQL DB over HTTP: pages, search API, register/login/logout, error cases, legacy MD5 → bcrypt upgrade | `internal/api/integration_test.go` | ✓ | ✓ | |
 | Mock | The weather feature with a fake Open-Meteo server: response mapping, bad coordinates, upstream errors | `internal/api/weather_test.go` | ✓ | ✓ | |
 | End-to-end | A real browser (Chromium via Playwright) clicking through search, navigation, layout and the full auth flow | `e2e/tests/*.spec.ts` | ✓ | ✓ (all) | ✓ (`@readonly` only) |
+| Accessibility | Every public page against axe-core's WCAG 2.1 A/AA and best-practice rules | `e2e/tests/accessibility.spec.ts` | ✓ | ✓ | ✓ (`@readonly`) |
+| Contract | Every route in the generated OpenAPI spec is registered in the router | `TestOpenAPISpecMatchesRoutes` in `internal/api/openapi_test.go` | ✓ | ✓ | |
 | Smoke | `/health`, `/`, `/about`, the stylesheet and search respond with 200 | `smoke-test` job in `.github/workflows/cd.yml` | | | ✓ |
-| Static analysis | gofmt, `go vet`, golangci-lint, govulncheck, hadolint, SonarCloud | `.github/workflows/ci.yml` | partly (hook) | ✓ | |
+| Static analysis | gofmt, `go vet`, golangci-lint, govulncheck, hadolint, SonarCloud, Trivy (scans the Docker image) | `.github/workflows/ci.yml` | partly (hook) | ✓ | |
 
 Shared test data: `internal/testdb` builds a database from the real migrations (`internal/db/migrations`) plus a few known pages and the legacy admin user. The Go tests use it directly, and the E2E tests get the same data through `go run ./cmd/testdb`. Each Go test gets its own Postgres schema, so test packages can run in parallel against one server. Database tests need `TEST_DATABASE_URL`; without it they are skipped locally, and in CI (where `CI` is set) they fail instead, so they can never be skipped silently there.
 
@@ -35,6 +37,8 @@ Shared test data: `internal/testdb` builds a database from the real migrations (
 ### Bugs the tests found
 
 - The search page and the weather page always showed "Log in" even when the user was logged in, because their handlers never passed the current user to the template. The integration tests caught it, and we fixed it in `root.go` and `weather_page.go`.
+- The first axe run failed on every page: `<html>` had no `lang` (screen readers guess the language) and the footer text was #888 on #eee, a contrast of 3.0:1 where WCAG AA needs 4.5:1. Both came from `layout.html`, so one fix covered all pages. We also wrapped the content in `<main>` and `<footer>` landmarks so screen-reader users can jump between them.
+- The first Trivy scan found 7 HIGH CVEs in the Alpine base image (busybox, OpenSSL) that Alpine had already fixed. The Dockerfile now runs `apk upgrade` so the image gets the fixed packages.
 - Earlier, the smoke test work revealed that `/static/style.css` and `/about` returned 404 in production. Both are now covered by tests.
 
 ## Considered but not implemented
@@ -46,7 +50,6 @@ Shared test data: `internal/testdb` builds a database from the real migrations (
 | Contract testing (Pact) | Contract tests check an agreement between a provider and its consumers. Nobody else consumes our API, and our own frontend is server-rendered by the same Go code, so there is no contract to protect. |
 | Visual regression (screenshot diffs) | The UI is small and changes often while we work on it, so screenshot baselines would mostly produce noise. The E2E tests check the layout that matters, such as the footer at the bottom and the stylesheet loading. |
 | Mutation testing | Too heavy for the course. We ran a manual version instead: we broke `checkPassword` on purpose and confirmed that both unit and integration tests fail. |
-| Accessibility testing (axe) | Relevant for a public site, but not part of this assignment. It could be added cheaply later with `@axe-core/playwright`. |
 | Acceptance / user acceptance testing | We have no customer or product owner to sign off. Our E2E tests follow user stories (search, register, log in), which is the closest equivalent. |
 | Chaos / resilience testing | We run a single server without redundancy, so there is nothing to fail over to. The mock tests cover the one external dependency failing (the weather API being down). |
 | Unit tests for the database layer (`internal/db`) | `db.Open` is three lines around `sql.Open`. The integration tests use it for every test, so a separate unit test would add nothing. |
