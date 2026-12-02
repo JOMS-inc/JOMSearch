@@ -14,6 +14,15 @@ on:
   push:
     branches: [main]
 
+# Only one deploy at a time. Two merges in a row used to start two runs that
+# overlapped: the second deploy restarted the containers while the first
+# run's smoke test was running, so the smoke test failed (curl exit 7).
+# Queued runs wait instead of being cancelled, so every merge is deployed
+# and tested.
+concurrency:
+  group: cd-production
+  cancel-in-progress: false
+
 env:
   IMAGE: ghcr.io/joms-inc/jomsearch
 
