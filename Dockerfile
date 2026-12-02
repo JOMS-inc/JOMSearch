@@ -17,6 +17,10 @@ RUN CGO_ENABLED=0 go build -o server ./cmd/search-api && \
 
 FROM alpine:3.22
 
+# The base image can lag behind Alpine's security fixes (Trivy in CI flags
+# them), so pull in the fixed package versions at build time.
+RUN apk upgrade --no-cache
+
 WORKDIR /app
 
 COPY --from=build /app/server /app/crawler /app/sqlite2pg ./

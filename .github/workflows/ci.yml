@@ -104,6 +104,20 @@ jobs:
         with:
           context: .
           push: false
+          load: true
+          tags: jomsearch:ci
+
+      # Scan the image (OS packages and the Go binaries) for known
+      # vulnerabilities. Fails on HIGH/CRITICAL ones that have a fix, since
+      # those we can act on; unfixed ones would only block every PR.
+      - name: Scan image with Trivy
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: jomsearch:ci
+          version: v0.76.2
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
 
   # End-to-end tests: start the real app on the runner with a freshly seeded
   # test database, then drive it with Playwright in a headless Chromium.
