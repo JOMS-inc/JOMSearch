@@ -51,3 +51,34 @@ func TestSearchColumnFollowsLanguage(t *testing.T) {
 		t.Errorf("after update: %d pages, want 0", got)
 	}
 }
+
+func TestMigrationFlagsMD5Users(t *testing.T) {
+	conn := testdb.New(t)
+
+	// A legacy user with an MD5 hash who is not flagged, and a normal user.
+	if _, err := conn.Exec(`
+		INSERT INTO users (username, email, password, must_change_password) VALUES
+		('legacy', 'legacy@example.com', '098f6bcd4621d373cade4e832627b4f6', FALSE),
+		('modern', 'modern@example.com', '$2a$10$abcdefghijklmnopqrstuuJ4pTFIGfHFG1Yt1p0yG9g7.SE1sC9Pe', FALSE)`,
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	// Pretend migration 2 has not run yet, then migrate.
+	if _, err := conn.Exec(`DELETE FROM goose_db_version WHERE version_id = 2`); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Migrate(conn); err != nil {
+		t.Fatal(err)
+	}
+
+	for user, want := range map[string]bool{"legacy": true, "modern": false} {
+		var got bool
+		if err := conn.QueryRow(`SELECT must_change_password FROM users WHERE username = $1`, user).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		if got != want {
+			t.Errorf("%s: must_change_password = %v, want %v", user, got, want)
+		}
+	}
+}
