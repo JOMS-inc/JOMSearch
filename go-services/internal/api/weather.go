@@ -33,7 +33,13 @@ type openMeteoResponse struct {
 	} `json:"current"`
 }
 
-// What our own API returns
+// WeatherAPIResponse is the body of GET /api/weather. The course API spec
+// wraps it in "data" (StandardResponse).
+type WeatherAPIResponse struct {
+	Data WeatherResponse `json:"data"`
+}
+
+// WeatherResponse is the current weather, as our API returns it.
 type WeatherResponse struct {
 	Latitude    float64 `json:"latitude"`
 	Longitude   float64 `json:"longitude"`
@@ -51,9 +57,9 @@ type WeatherResponse struct {
 // @Produce     json
 // @Param       lat query number false "Latitude"  minimum(-90)  maximum(90)  default(55.6761)
 // @Param       lon query number false "Longitude" minimum(-180) maximum(180) default(12.5683)
-// @Success     200 {object} WeatherResponse
-// @Failure     400 {string} string "invalid lat / invalid lon"
-// @Failure     502 {string} string "weather service unavailable"
+// @Success     200 {object} WeatherAPIResponse
+// @Failure     400 {object} AuthResponse "invalid lat / invalid lon"
+// @Failure     502 {object} AuthResponse "weather service unavailable"
 // @Router      /api/weather [get]
 func Weather(w http.ResponseWriter, r *http.Request) {
 	lat, lon := defaultLat, defaultLon
@@ -61,7 +67,7 @@ func Weather(w http.ResponseWriter, r *http.Request) {
 	if v := r.URL.Query().Get("lat"); v != "" {
 		f, err := strconv.ParseFloat(v, 64)
 		if err != nil || f < -90 || f > 90 {
-			http.Error(w, "invalid lat", http.StatusBadRequest)
+			writeAuthJSON(w, http.StatusBadRequest, "invalid lat")
 			return
 		}
 		lat = f
@@ -69,7 +75,7 @@ func Weather(w http.ResponseWriter, r *http.Request) {
 	if v := r.URL.Query().Get("lon"); v != "" {
 		f, err := strconv.ParseFloat(v, 64)
 		if err != nil || f < -180 || f > 180 {
-			http.Error(w, "invalid lon", http.StatusBadRequest)
+			writeAuthJSON(w, http.StatusBadRequest, "invalid lon")
 			return
 		}
 		lon = f
@@ -77,12 +83,11 @@ func Weather(w http.ResponseWriter, r *http.Request) {
 
 	data, err := fetchWeather(r.Context(), lat, lon)
 	if err != nil {
-		http.Error(w, "weather service unavailable", http.StatusBadGateway)
+		writeAuthJSON(w, http.StatusBadGateway, "weather service unavailable")
 		return
 	}
 
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(data)
+	writeJSON(w, http.StatusOK, WeatherAPIResponse{Data: *data})
 }
 
 func fetchWeather(ctx context.Context, lat, lon float64) (*WeatherResponse, error) {

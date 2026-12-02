@@ -127,12 +127,10 @@ func TestSearchAPI(t *testing.T) {
 		{"defaults to english", "q=hovedstad", nil},
 		{"danish with language=da", "q=hovedstad&language=da", []string{"København"}},
 		{"no match", "q=zzzznotfound", nil},
-		{"empty query returns nothing", "q=", nil},
 		{"prefix match", "q=prog", []string{"Go (programming language)", "SQLite"}},
 		{"matches title", "q=Go", []string{"Go (programming language)"}},
 		{"case ignored", "q=K%C3%98BENHAVN&language=da", []string{"København"}},
 		{"FTS syntax is treated as text", `q=%22NOT*%28`, nil},
-		{"only whitespace", "q=%20%20", nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -144,15 +142,33 @@ func TestSearchAPI(t *testing.T) {
 			if err := json.Unmarshal([]byte(body), &got); err != nil {
 				t.Fatalf("invalid JSON %q: %v", body, err)
 			}
-			if len(got.SearchResults) != len(tt.wantTitle) {
-				t.Fatalf("got %d results, want %d: %+v", len(got.SearchResults), len(tt.wantTitle), got.SearchResults)
+			if got.Data == nil {
+				t.Fatalf(`body %q has no "data" list`, body)
+			}
+			if len(got.Data) != len(tt.wantTitle) {
+				t.Fatalf("got %d results, want %d: %+v", len(got.Data), len(tt.wantTitle), got.Data)
 			}
 			for i, title := range tt.wantTitle {
-				if got.SearchResults[i].Title != title {
-					t.Errorf("result %d title = %q, want %q", i, got.SearchResults[i].Title, title)
+				if got.Data[i].Title != title {
+					t.Errorf("result %d title = %q, want %q", i, got.Data[i].Title, title)
 				}
 			}
 		})
+	}
+}
+
+// The course API spec makes q required: a missing or blank q is a 422.
+func TestSearchAPIRequiresQuery(t *testing.T) {
+	app := newTestApp(t)
+	for _, q := range []string{"", "?q=", "?q=%20%20", "?language=da"} {
+		status, body := app.get(t, "/api/search"+q)
+		if status != http.StatusUnprocessableEntity {
+			t.Errorf("%q: status = %d, want 422", q, status)
+		}
+		var got AuthResponse
+		if err := json.Unmarshal([]byte(body), &got); err != nil || got.StatusCode != 422 || got.Message == "" {
+			t.Errorf("%q: body = %q, want a RequestValidationError", q, body)
+		}
 	}
 }
 
@@ -232,7 +248,7 @@ func TestRegisterLoginLogoutFlow(t *testing.T) {
 	app := newTestApp(t)
 
 	// Register: should create the user, log in and land on the search page.
-	status, body := app.postForm(t, "/api/register", url.Values{
+	status, body := app.postForm(t, "/register", url.Values{
 		"username": {"alice"}, "email": {"alice@example.com"},
 		"password": {"pw123456"}, "password2": {"pw123456"},
 	})
@@ -261,29 +277,75 @@ func TestRegisterLoginLogoutFlow(t *testing.T) {
 	}
 }
 
-func TestLoginWithJSON(t *testing.T) {
-	app := newTestApp(t)
-	app.postForm(t, "/api/register", url.Values{
-		"username": {"bob"}, "email": {"bob@example.com"},
-		"password": {"pw"}, "password2": {"pw"},
-	})
-	app.get(t, "/logout")
-
-	resp, err := app.client.Post(app.srv.URL+"/api/login", "application/json",
-		strings.NewReader(`{"username":"bob","password":"pw"}`))
+// postJSON sends body as JSON to path and decodes an AuthResponse.
+func (a *testApp) postJSON(t *testing.T, path, body string) (int, AuthResponse) {
+	t.Helper()
+	resp, err := a.client.Post(a.srv.URL+path, "application/json", strings.NewReader(body))
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("POST %s: %v", path, err)
 	}
 	defer resp.Body.Close()
-	body, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), "Log out [bob]") {
-		t.Fatalf("JSON login: status %d, logged-in nav missing", resp.StatusCode)
+	if ct := resp.Header.Get("Content-Type"); ct != "application/json" {
+		t.Errorf("POST %s: Content-Type = %q, want application/json", path, ct)
+	}
+	var got AuthResponse
+	if err := json.NewDecoder(resp.Body).Decode(&got); err != nil {
+		t.Fatalf("POST %s: response is not an AuthResponse: %v", path, err)
+	}
+	if got.StatusCode != resp.StatusCode {
+		t.Errorf("POST %s: body statusCode %d != HTTP status %d", path, got.StatusCode, resp.StatusCode)
+	}
+	return resp.StatusCode, got
+}
+
+// The API routes answer with JSON (AuthResponse) as in the course spec,
+// and still log the user in through the session cookie.
+func TestAuthAPI(t *testing.T) {
+	app := newTestApp(t)
+
+	// password2 is optional in the API.
+	status, got := app.postJSON(t, "/api/register", `{"username":"bob","email":"bob@example.com","password":"pw"}`)
+	if status != http.StatusOK {
+		t.Fatalf("register: status %d, message %q", status, got.Message)
+	}
+	if _, body := app.get(t, "/"); !strings.Contains(body, "Log out [bob]") {
+		t.Fatal("not logged in after /api/register")
+	}
+	app.get(t, "/api/logout")
+
+	status, got = app.postJSON(t, "/api/login", `{"username":"bob","password":"pw"}`)
+	if status != http.StatusOK {
+		t.Fatalf("login: status %d, message %q", status, got.Message)
+	}
+	if _, body := app.get(t, "/"); !strings.Contains(body, "Log out [bob]") {
+		t.Fatal("not logged in after /api/login")
+	}
+	app.get(t, "/api/logout")
+
+	errorCases := []struct {
+		name, path, body string
+		want             int
+	}{
+		{"register duplicate", "/api/register", `{"username":"bob","email":"bob@example.com","password":"pw"}`, http.StatusConflict},
+		{"register missing email", "/api/register", `{"username":"x","password":"pw"}`, http.StatusUnprocessableEntity},
+		{"register passwords differ", "/api/register", `{"username":"x","email":"x@example.com","password":"a","password2":"b"}`, http.StatusUnprocessableEntity},
+		{"register bad JSON", "/api/register", `{`, http.StatusUnprocessableEntity},
+		{"login wrong password", "/api/login", `{"username":"bob","password":"nope"}`, http.StatusUnauthorized},
+		{"login unknown user", "/api/login", `{"username":"ghost","password":"x"}`, http.StatusUnauthorized},
+		{"login missing password", "/api/login", `{"username":"bob"}`, http.StatusUnprocessableEntity},
+	}
+	for _, tt := range errorCases {
+		t.Run(tt.name, func(t *testing.T) {
+			if status, got := app.postJSON(t, tt.path, tt.body); status != tt.want || got.Message == "" {
+				t.Errorf("status %d message %q, want %d with a message", status, got.Message, tt.want)
+			}
+		})
 	}
 }
 
 func TestAPILogout(t *testing.T) {
 	app := newTestApp(t)
-	app.postForm(t, "/api/register", url.Values{
+	app.postForm(t, "/register", url.Values{
 		"username": {"erin"}, "email": {"erin@example.com"},
 		"password": {"pw"}, "password2": {"pw"},
 	})
@@ -303,7 +365,7 @@ func TestRegisterErrors(t *testing.T) {
 		"username": {"carol"}, "email": {"carol@example.com"},
 		"password": {"pw"}, "password2": {"pw"},
 	}
-	app.postForm(t, "/api/register", valid)
+	app.postForm(t, "/register", valid)
 	app.get(t, "/logout")
 
 	tests := []struct {
@@ -321,7 +383,7 @@ func TestRegisterErrors(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			status, body := app.postForm(t, "/api/register", tt.form)
+			status, body := app.postForm(t, "/register", tt.form)
 			if status != tt.wantStatus {
 				t.Errorf("status = %d, want %d", status, tt.wantStatus)
 			}

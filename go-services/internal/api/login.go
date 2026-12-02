@@ -42,89 +42,120 @@ func LoginHandler(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// LoginSubmitHandler handles the login form submission (POST /login):
-// verifies credentials, starts a session, and redirects to /search.
+// loginUser checks the credentials and starts a session. It returns an HTTP
+// status and a message; 200 means logged in. mustChange is true for users
+// exposed in the breach, who must change password before anything else.
+// The HTML and JSON routes share it.
+func loginUser(db *sql.DB, w http.ResponseWriter, r *http.Request, username, password string) (status int, msg string, mustChange bool) {
+	fail := func(status int, msg string) (int, string, bool) {
+		metrics.Logins.WithLabelValues("failure").Inc()
+		return status, msg, false
+	}
+
+	if username == "" || password == "" {
+		return fail(http.StatusUnprocessableEntity, "Username and password are required.")
+	}
+
+	var id int64
+	var email, stored string
+	err := db.QueryRow(`SELECT id, email, password, must_change_password FROM users WHERE username = $1`, username).
+		Scan(&id, &email, &stored, &mustChange)
+	if err == sql.ErrNoRows {
+		return fail(http.StatusUnauthorized, "Invalid username or password.")
+	} else if err != nil {
+		return http.StatusInternalServerError, "database error", false
+	}
+
+	if !checkPassword(password, stored) {
+		return fail(http.StatusUnauthorized, "Invalid username or password.")
+	}
+
+	// Legacy MD5 rows (e.g. the seeded admin user) get silently upgraded
+	// to bcrypt the first time they successfully log in.
+	if looksLikeMD5(stored) {
+		if newHash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost); err == nil {
+			if _, err := db.Exec(`UPDATE users SET password = $1 WHERE id = $2`, string(newHash), id); err != nil {
+				log.Printf("login: upgrade password hash for user %d: %v", id, err)
+			}
+		}
+	}
+
+	if err := loginSession(w, r, email); err != nil {
+		return http.StatusInternalServerError, "internal error", false
+	}
+	metrics.Logins.WithLabelValues("success").Inc()
+
+	if mustChange {
+		return http.StatusOK, "Logged in. You must change your password before using the site.", true
+	}
+	return http.StatusOK, "Logged in.", false
+}
+
+// LoginSubmitHandler handles the login form (POST /login) and redirects to
+// /search, or shows the form again with the error.
 //
-// @Summary     Login
-// @Description Legacy MD5 password hashes are upgraded to bcrypt on success. Also accepts a JSON object body.
-// @Tags        auth
-// @Accept      x-www-form-urlencoded,json
+// @Summary     Login (HTML form)
+// @Description Legacy MD5 password hashes are upgraded to bcrypt on success.
+// @Tags        pages
+// @Accept      x-www-form-urlencoded
 // @Produce     html
 // @Param       username formData string true "Username"
 // @Param       password formData string true "Password"
 // @Success     303 {string} string "Logged in, redirect to /search (or /change-password)"
-// @Failure     400 {string} string "Invalid credentials or missing fields (HTML page)"
+// @Failure     401 {string} string "Invalid credentials or missing fields (HTML page)"
 // @Router      /login [post]
-// @Router      /api/login [post]
 func LoginSubmitHandler(db *sql.DB) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if user := currentUser(r); user != nil {
 			http.Redirect(w, r, "/search", http.StatusSeeOther)
 			return
 		}
-
 		if err := parseInput(r); err != nil {
 			http.Error(w, "bad form", http.StatusBadRequest)
 			return
 		}
 
 		username := strings.TrimSpace(r.FormValue("username"))
-		password := r.FormValue("password")
-
-		renderErr := func(msg string) {
-			metrics.Logins.WithLabelValues("failure").Inc()
-			data := loginPageData{Error: msg, Username: username}
+		status, msg, mustChange := loginUser(db, w, r, username, r.FormValue("password"))
+		switch {
+		case status == http.StatusOK && mustChange:
+			http.Redirect(w, r, "/change-password", http.StatusSeeOther)
+		case status == http.StatusOK:
+			http.Redirect(w, r, "/search", http.StatusSeeOther)
+		case status >= 500:
+			http.Error(w, msg, status)
+		default:
 			w.WriteHeader(http.StatusUnauthorized)
+			data := loginPageData{Error: msg, Username: username}
 			if err := loginTmpl.ExecuteTemplate(w, "layout.html", data); err != nil {
 				log.Printf("login: render error page: %v", err)
 			}
 		}
+	}
+}
 
-		if username == "" || password == "" {
-			renderErr("Username and password are required.")
+// LoginAPIHandler is the JSON version of the login route.
+//
+// @Summary     Login
+// @Description Sets the session cookie on success. Legacy MD5 password hashes are upgraded to bcrypt. Accepts a form or a JSON object body.
+// @Tags        auth
+// @Accept      x-www-form-urlencoded,json
+// @Produce     json
+// @Param       username formData string true "Username"
+// @Param       password formData string true "Password"
+// @Success     200 {object} AuthResponse
+// @Failure     401 {object} AuthResponse "Invalid username or password"
+// @Failure     422 {object} AuthResponse "Missing fields or unreadable body"
+// @Failure     500 {object} AuthResponse
+// @Router      /api/login [post]
+func LoginAPIHandler(db *sql.DB) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if err := parseInput(r); err != nil {
+			writeAuthJSON(w, http.StatusUnprocessableEntity, "Request body must be a form or a JSON object.")
 			return
 		}
-
-		var id int64
-		var email string
-		var stored string
-		var mustChange bool
-		err := db.QueryRow(`SELECT id, email, password, must_change_password FROM users WHERE username = $1`, username).
-			Scan(&id, &email, &stored, &mustChange)
-		if err == sql.ErrNoRows {
-			renderErr("Invalid username or password.")
-			return
-		} else if err != nil {
-			http.Error(w, "database error", http.StatusInternalServerError)
-			return
-		}
-
-		if !checkPassword(password, stored) {
-			renderErr("Invalid username or password.")
-			return
-		}
-
-		// Legacy MD5 rows (e.g. the seeded admin user) get silently upgraded
-		// to bcrypt the first time they successfully log in.
-		if looksLikeMD5(stored) {
-			if newHash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost); err == nil {
-				if _, err := db.Exec(`UPDATE users SET password = $1 WHERE id = $2`, string(newHash), id); err != nil {
-					log.Printf("login: upgrade password hash for user %d: %v", id, err)
-				}
-			}
-		}
-
-		if err := loginSession(w, r, email); err != nil {
-			http.Error(w, "internal error", http.StatusInternalServerError)
-			return
-		}
-		metrics.Logins.WithLabelValues("success").Inc()
-
-		if mustChange {
-			http.Redirect(w, r, "/change-password", http.StatusSeeOther)
-			return
-		}
-		http.Redirect(w, r, "/search", http.StatusSeeOther)
+		status, msg, _ := loginUser(db, w, r, strings.TrimSpace(r.FormValue("username")), r.FormValue("password"))
+		writeAuthJSON(w, status, msg)
 	}
 }
 
