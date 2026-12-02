@@ -55,8 +55,9 @@ After each critical incident we write a short postmortem: what happened, why, an
 - All traffic uses HTTPS (Let's Encrypt certificate). HTTP is redirected to HTTPS.
 - Passwords are hashed with bcrypt. Old MD5 hashes from the legacy app are upgraded to bcrypt the next time the user logs in.
 - Sessions use signed cookies. Secrets live only in `.env` on the server and in GitHub Secrets, never in git.
-- The metrics port (2112) is not exposed to the internet. Grafana requires a login.
-- Every change goes through CI before it is deployed: lint, tests, `govulncheck` for known vulnerabilities in dependencies, and SonarCloud.
+- Only ports 22, 80 and 443 are reachable from the internet. The app itself, the metrics port (2112), Prometheus and Grafana's own port are not; Grafana is only reachable through nginx and requires a login.
+- SSH accepts key logins only (no passwords), and fail2ban bans IPs that keep failing to log in.
+- Every change goes through CI before it is deployed: lint, tests, `govulncheck` for known vulnerabilities in dependencies, a Trivy scan of the Docker image, and SonarCloud.
 - `/go` redirects only to URLs that are in our own database, so it cannot be used as an open redirect.
 - Backups: Neon point-in-time restore, plus a nightly `pg_dump` on the VM that only the service user can read.
 
