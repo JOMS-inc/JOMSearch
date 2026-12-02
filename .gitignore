@@ -197,8 +197,11 @@ poetry.toml
 # LSP config files
 pyrightconfig.json
 
-# Search logs and SQLite WAL files (see db.Open)
+# Search logs, and SQLite databases (the legacy whoknows.db holds user
+# data and must never be committed; it only lives on the server)
 /logs/
+/db/
+*.db
 *.db-wal
 *.db-shm
 
