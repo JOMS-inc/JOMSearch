@@ -2,7 +2,6 @@ package api
 
 import (
 	"database/sql"
-	"encoding/json"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -20,24 +19,31 @@ var searchLogger = slog.New(slog.DiscardHandler)
 // SetSearchLogger sets where searches are logged.
 func SetSearchLogger(l *slog.Logger) { searchLogger = l }
 
+// SearchResponse is the body of GET /api/search. The course API spec calls
+// the result list "data".
 type SearchResponse struct {
-	SearchResults []SearchResult `json:"search_results"`
+	Data []SearchResult `json:"data"`
 }
 
-// SearchHandler håndterer GET /api/search og returnerer JSON-søgeresultater.
+// SearchHandler handles GET /api/search and returns the results as JSON.
 //
 // @Summary     Search
 // @Description Full-text search over the pages table. Every search is logged for the crawler.
 // @Tags        api
 // @Produce     json
-// @Param       q        query string false "Search query. Empty returns no results."
+// @Param       q        query string true  "Search query"
 // @Param       language query string false "Language" Enums(en, da) default(en)
 // @Success     200 {object} SearchResponse
-// @Failure     500 {string} string "database error"
+// @Failure     422 {object} AuthResponse "q is missing or empty"
+// @Failure     500 {object} AuthResponse
 // @Router      /api/search [get]
 func SearchHandler(db *sql.DB) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query().Get("q")
+		if strings.TrimSpace(q) == "" {
+			writeAuthJSON(w, http.StatusUnprocessableEntity, "Query parameter q is required.")
+			return
+		}
 		language := r.URL.Query().Get("language")
 		if language == "" {
 			language = "en"
@@ -45,14 +51,13 @@ func SearchHandler(db *sql.DB) http.HandlerFunc {
 
 		results, err := searchPages(db, q, language, "api")
 		if err != nil {
-			http.Error(w, "database error", http.StatusInternalServerError)
+			writeAuthJSON(w, http.StatusInternalServerError, "database error")
 			return
 		}
-
-		w.Header().Set("Content-Type", "application/json")
-		if err := json.NewEncoder(w).Encode(SearchResponse{SearchResults: results}); err != nil {
-			http.Error(w, "encoding error", http.StatusInternalServerError)
+		if results == nil {
+			results = []SearchResult{} // "data": [] rather than null
 		}
+		writeJSON(w, http.StatusOK, SearchResponse{Data: results})
 	}
 }
 

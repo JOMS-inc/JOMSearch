@@ -47,10 +47,11 @@ func TestWeatherAPIMapsResponse(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200", rec.Code)
 	}
-	var got WeatherResponse
-	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+	var resp WeatherAPIResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
 		t.Fatalf("invalid JSON: %v", err)
 	}
+	got := resp.Data
 	want := WeatherResponse{Latitude: 56.16, Longitude: 10.2, Time: "2026-11-02T13:15", Temperature: 8.4, WindSpeed: 14.2, WeatherCode: 0}
 	if got != want {
 		t.Errorf("got %+v, want %+v", got, want)

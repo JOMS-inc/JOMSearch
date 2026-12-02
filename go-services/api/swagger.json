@@ -14,7 +14,7 @@
             },
             "api.SearchResponse": {
                 "properties": {
-                    "search_results": {
+                    "data": {
                         "items": {
                             "$ref": "#/components/schemas/api.SearchResult"
                         },
@@ -34,6 +34,14 @@
                     },
                     "url": {
                         "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "api.WeatherAPIResponse": {
+                "properties": {
+                    "data": {
+                        "$ref": "#/components/schemas/api.WeatherResponse"
                     }
                 },
                 "type": "object"
@@ -139,7 +147,7 @@
         },
         "/api/login": {
             "post": {
-                "description": "Legacy MD5 password hashes are upgraded to bcrypt on success. Also accepts a JSON object body.",
+                "description": "Sets the session cookie on success. Legacy MD5 password hashes are upgraded to bcrypt. Accepts a form or a JSON object body.",
                 "requestBody": {
                     "content": {
                         "application/json": {
@@ -171,25 +179,45 @@
                     "required": true
                 },
                 "responses": {
-                    "303": {
+                    "200": {
                         "content": {
-                            "text/html": {
+                            "application/json": {
                                 "schema": {
-                                    "type": "string"
+                                    "$ref": "#/components/schemas/api.AuthResponse"
                                 }
                             }
                         },
-                        "description": "Logged in, redirect to /search (or /change-password)"
+                        "description": "OK"
                     },
-                    "400": {
+                    "401": {
                         "content": {
-                            "text/html": {
+                            "application/json": {
                                 "schema": {
-                                    "type": "string"
+                                    "$ref": "#/components/schemas/api.AuthResponse"
                                 }
                             }
                         },
-                        "description": "Invalid credentials or missing fields (HTML page)"
+                        "description": "Invalid username or password"
+                    },
+                    "422": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.AuthResponse"
+                                }
+                            }
+                        },
+                        "description": "Missing fields or unreadable body"
+                    },
+                    "500": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.AuthResponse"
+                                }
+                            }
+                        },
+                        "description": "Internal Server Error"
                     }
                 },
                 "summary": "Login",
@@ -220,7 +248,7 @@
         },
         "/api/register": {
             "post": {
-                "description": "Creates the user and logs them in. Also accepts a JSON object body.",
+                "description": "Creates the user and logs them in (sets the session cookie). Accepts a form or a JSON object body. password2 is optional, but must equal password when sent.",
                 "requestBody": {
                     "content": {
                         "application/json": {
@@ -251,56 +279,54 @@
                                 "required": [
                                     "username",
                                     "email",
-                                    "password",
-                                    "password2"
+                                    "password"
                                 ],
                                 "type": "object"
                             }
                         }
                     },
-                    "description": "Username",
-                    "required": true
+                    "description": "Username"
                 },
                 "responses": {
-                    "303": {
+                    "200": {
                         "content": {
-                            "text/html": {
+                            "application/json": {
                                 "schema": {
-                                    "type": "string"
+                                    "$ref": "#/components/schemas/api.AuthResponse"
                                 }
                             }
                         },
-                        "description": "Registered and logged in, redirect to /search"
-                    },
-                    "400": {
-                        "content": {
-                            "text/html": {
-                                "schema": {
-                                    "type": "string"
-                                }
-                            }
-                        },
-                        "description": "bad form"
+                        "description": "OK"
                     },
                     "409": {
                         "content": {
-                            "text/html": {
+                            "application/json": {
                                 "schema": {
-                                    "type": "string"
+                                    "$ref": "#/components/schemas/api.AuthResponse"
                                 }
                             }
                         },
-                        "description": "Username or email already taken (HTML page)"
+                        "description": "Username or email already taken"
                     },
                     "422": {
                         "content": {
-                            "text/html": {
+                            "application/json": {
                                 "schema": {
-                                    "type": "string"
+                                    "$ref": "#/components/schemas/api.AuthResponse"
                                 }
                             }
                         },
-                        "description": "Missing fields or passwords differ (HTML page)"
+                        "description": "Missing fields, passwords differ or unreadable body"
+                    },
+                    "500": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.AuthResponse"
+                                }
+                            }
+                        },
+                        "description": "Internal Server Error"
                     }
                 },
                 "summary": "Register",
@@ -314,9 +340,10 @@
                 "description": "Full-text search over the pages table. Every search is logged for the crawler.",
                 "parameters": [
                     {
-                        "description": "Search query. Empty returns no results.",
+                        "description": "Search query",
                         "in": "query",
                         "name": "q",
+                        "required": true,
                         "schema": {
                             "type": "string"
                         }
@@ -346,15 +373,25 @@
                         },
                         "description": "OK"
                     },
+                    "422": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/api.AuthResponse"
+                                }
+                            }
+                        },
+                        "description": "q is missing or empty"
+                    },
                     "500": {
                         "content": {
                             "application/json": {
                                 "schema": {
-                                    "type": "string"
+                                    "$ref": "#/components/schemas/api.AuthResponse"
                                 }
                             }
                         },
-                        "description": "database error"
+                        "description": "Internal Server Error"
                     }
                 },
                 "summary": "Search",
@@ -395,7 +432,7 @@
                         "content": {
                             "application/json": {
                                 "schema": {
-                                    "$ref": "#/components/schemas/api.WeatherResponse"
+                                    "$ref": "#/components/schemas/api.WeatherAPIResponse"
                                 }
                             }
                         },
@@ -405,7 +442,7 @@
                         "content": {
                             "application/json": {
                                 "schema": {
-                                    "type": "string"
+                                    "$ref": "#/components/schemas/api.AuthResponse"
                                 }
                             }
                         },
@@ -415,7 +452,7 @@
                         "content": {
                             "application/json": {
                                 "schema": {
-                                    "type": "string"
+                                    "$ref": "#/components/schemas/api.AuthResponse"
                                 }
                             }
                         },
@@ -607,14 +644,9 @@
                 ]
             },
             "post": {
-                "description": "Legacy MD5 password hashes are upgraded to bcrypt on success. Also accepts a JSON object body.",
+                "description": "Legacy MD5 password hashes are upgraded to bcrypt on success.",
                 "requestBody": {
                     "content": {
-                        "application/json": {
-                            "schema": {
-                                "type": "object"
-                            }
-                        },
                         "application/x-www-form-urlencoded": {
                             "schema": {
                                 "properties": {
@@ -649,7 +681,7 @@
                         },
                         "description": "Logged in, redirect to /search (or /change-password)"
                     },
-                    "400": {
+                    "401": {
                         "content": {
                             "text/html": {
                                 "schema": {
@@ -660,9 +692,9 @@
                         "description": "Invalid credentials or missing fields (HTML page)"
                     }
                 },
-                "summary": "Login",
+                "summary": "Login (HTML form)",
                 "tags": [
-                    "auth"
+                    "pages"
                 ]
             }
         },
@@ -711,6 +743,79 @@
                     }
                 },
                 "summary": "Registration page",
+                "tags": [
+                    "pages"
+                ]
+            },
+            "post": {
+                "requestBody": {
+                    "content": {
+                        "application/x-www-form-urlencoded": {
+                            "schema": {
+                                "properties": {
+                                    "email": {
+                                        "description": "Email",
+                                        "type": "string"
+                                    },
+                                    "password": {
+                                        "description": "Password",
+                                        "type": "string"
+                                    },
+                                    "password2": {
+                                        "description": "Must equal password",
+                                        "type": "string"
+                                    },
+                                    "username": {
+                                        "description": "Username",
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "username",
+                                    "email",
+                                    "password",
+                                    "password2"
+                                ],
+                                "type": "object"
+                            }
+                        }
+                    },
+                    "description": "Username",
+                    "required": true
+                },
+                "responses": {
+                    "303": {
+                        "content": {
+                            "text/html": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "Registered and logged in, redirect to /search"
+                    },
+                    "409": {
+                        "content": {
+                            "text/html": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "Username or email already taken (HTML page)"
+                    },
+                    "422": {
+                        "content": {
+                            "text/html": {
+                                "schema": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "description": "Missing fields or passwords differ (HTML page)"
+                    }
+                },
+                "summary": "Register (HTML form)",
                 "tags": [
                     "pages"
                 ]

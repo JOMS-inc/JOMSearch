@@ -3,6 +3,7 @@ package api
 import (
 	"database/sql"
 	"encoding/json"
+	"log"
 	"net/http"
 
 	"github.com/JOMS-inc/JOMSearch/go-services/internal/static"
@@ -18,11 +19,12 @@ func RegisterRoutes(mux *http.ServeMux, db *sql.DB) {
 	mux.HandleFunc("GET /go", ClickHandler(db))
 
 	mux.HandleFunc("GET /register", RegisterHandler)
-	mux.HandleFunc("POST /api/register", RegisterSubmitHandler(db))
+	mux.HandleFunc("POST /register", RegisterSubmitHandler(db))
+	mux.HandleFunc("POST /api/register", RegisterAPIHandler(db))
 
 	mux.HandleFunc("GET /login", LoginHandler)
 	mux.HandleFunc("POST /login", LoginSubmitHandler(db))
-	mux.HandleFunc("POST /api/login", LoginSubmitHandler(db))
+	mux.HandleFunc("POST /api/login", LoginAPIHandler(db))
 
 	mux.HandleFunc("GET /logout", LogoutHandler)
 	mux.HandleFunc("GET /api/logout", APILogoutHandler)
@@ -66,9 +68,23 @@ type AuthResponse struct {
 // @Router   /api/logout [get]
 func APILogoutHandler(w http.ResponseWriter, r *http.Request) {
 	if err := logoutSession(w, r); err != nil {
-		http.Error(w, "internal error", http.StatusInternalServerError)
+		writeAuthJSON(w, http.StatusInternalServerError, "internal error")
 		return
 	}
+	writeAuthJSON(w, http.StatusOK, "Logged out")
+}
+
+// writeAuthJSON writes an AuthResponse with the given status. The course API
+// spec puts the status code in the body as well as in the HTTP status line.
+func writeAuthJSON(w http.ResponseWriter, status int, msg string) {
+	writeJSON(w, status, AuthResponse{StatusCode: status, Message: msg})
+}
+
+// writeJSON writes v as a JSON response body with the given status.
+func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(AuthResponse{StatusCode: http.StatusOK, Message: "Logged out"})
+	w.WriteHeader(status)
+	if err := json.NewEncoder(w).Encode(v); err != nil {
+		log.Printf("write JSON response: %v", err)
+	}
 }
