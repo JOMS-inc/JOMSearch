@@ -1,29 +1,19 @@
-# Existing resources (read only, see variables.tf).
-data "azurerm_resource_group" "main" {
-  name = var.resource_group_name
-}
-
-data "azurerm_virtual_network" "main" {
-  name                = var.vnet_name
-  resource_group_name = data.azurerm_resource_group.main.name
-}
-
-data "azurerm_network_interface" "app" {
-  name                = var.app_nic_name
-  resource_group_name = data.azurerm_resource_group.main.name
-}
-
 locals {
-  app_private_ip = data.azurerm_network_interface.app.private_ip_address
-  location       = data.azurerm_resource_group.main.location
+  app_private_ip = azurerm_network_interface.app.private_ip_address
+  location       = azurerm_resource_group.main.location
+  # Azure ignores case in names, Terraform does not. The resource group is
+  # "guts" in Azure (and in app.tf), but the monitoring resources were created
+  # with "GUTS". Changing that spelling would make Terraform REPLACE them, so
+  # they keep it.
+  backend_rg_name = "GUTS"
 }
 
 # Subnet for the monitoring VM. Its own NSG means its firewall rules live in
 # code, not in the portal.
 resource "azurerm_subnet" "backend" {
   name                 = "backendSubnet"
-  resource_group_name  = data.azurerm_resource_group.main.name
-  virtual_network_name = data.azurerm_virtual_network.main.name
+  resource_group_name  = local.backend_rg_name
+  virtual_network_name = azurerm_virtual_network.main.name
   address_prefixes     = [var.backend_subnet_prefix]
   # The VM has no public IP by default, so it reaches the internet through
   # Azure's default outbound access. Stated explicitly because Azure is
@@ -34,7 +24,7 @@ resource "azurerm_subnet" "backend" {
 resource "azurerm_network_security_group" "backend" {
   name                = "backendNSG"
   location            = local.location
-  resource_group_name = data.azurerm_resource_group.main.name
+  resource_group_name = local.backend_rg_name
 
   # SSH through the app VM as a jump host (ssh -J guts ...).
   security_rule {
@@ -90,7 +80,7 @@ resource "azurerm_network_security_rule" "ssh_public" {
   destination_port_range      = "22"
   source_address_prefixes     = var.admin_source_cidrs
   destination_address_prefix  = "*"
-  resource_group_name         = data.azurerm_resource_group.main.name
+  resource_group_name         = local.backend_rg_name
   network_security_group_name = azurerm_network_security_group.backend.name
 }
 

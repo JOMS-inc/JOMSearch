@@ -32,11 +32,19 @@ Azure free services include B1s, B2pts v2 and B2ats v2 VMs (750 h/month) and two
 - Microsoft's page says the 750 hours are "in any combination", so two VMs running all month may exceed the pool. Check *Cost Management → Free services* after the first week.
 - The monitoring VM has **no public IP**. You SSH to it through `guts` as a jump host (`ssh -J guts adminuser@10.0.1.20`), and it reaches the internet through Azure's default outbound access. Set `monitoring_public_ip = true` if that ever breaks (~3.65 USD/month).
 
-## What Terraform manages, and what it doesn't
+## What Terraform manages
 
-- **Managed:** the backend subnet, its NSG, and the monitoring VM with its NIC.
-- **Only read:** the app VM `guts`, its resource group and VNet. They were created by hand before we used Terraform, and they are read as `data` sources, so `terraform destroy` can't take down the live site.
-- **First boot:** cloud-init (`infra/terraform/cloud-init/monitoring.yaml.tftpl`) installs Docker, clones this repo and starts `infra/monitoring/docker-compose.yml`. Changing the cloud-init file **recreates the VM**, so the Prometheus/Grafana config lives in git instead (`git pull` on the VM picks it up).
+Everything in Azure for JOMSearch:
+
+- **The app VM `guts`** with its resource group, VNet, subnet, NSG, public IP and NIC (`app.tf`). These were created by hand with `az vm create` before we used Terraform. On 2026-12-04 they were adopted with `import` blocks (`imports.tf`). We let `terraform plan -generate-config-out` draft the code, then cleaned it up until the plan said **8 to import, 0 to change, 0 to destroy**, so the import changed nothing in Azure. Pitfalls we hit, each of which would have made Terraform *replace* a resource:
+  - The VM's `admin_ssh_key` is the RSA key `az vm create` generated, not the keys we log in with (those were added to `authorized_keys` later). Changing it replaces the VM, so it is kept as-is.
+  - The VNet must not list its subnets inline, or Terraform deletes every subnet not listed (here: `backendSubnet`).
+  - Azure ignores case in names, Terraform does not: the resource group is `guts`, but the monitoring resources were created with `GUTS` and keep that spelling (`local.backend_rg_name`).
+- **The monitoring VM** with the backend subnet, its NSG and NIC (`network.tf`, `monitoring.tf`).
+- `prevent_destroy` guards the resource group, the app VM and its public IP (the DNS record for jomsearch.dk points at it), so a careless `terraform destroy` fails instead of taking the site down.
+- **First boot of the monitoring VM:** cloud-init (`infra/terraform/cloud-init/monitoring.yaml.tftpl`) installs Docker, clones this repo and starts `infra/monitoring/docker-compose.yml`. cloud-init only runs once, so later edits to it are ignored by Terraform (`ignore_changes`) instead of rebuilding the VM; the Prometheus/Grafana config lives in git (`git pull` on the VM picks it up).
+
+What Terraform does *not* do is the software on the app VM: Docker, nginx, certbot and the compose stack are deployed by CD.
 
 ## Firewall (backendNSG)
 

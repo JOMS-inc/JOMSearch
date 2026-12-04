@@ -10,7 +10,7 @@ resource "azurerm_public_ip" "monitoring" {
   count               = var.monitoring_public_ip ? 1 : 0
   name                = "jomsearch-monitoring-ip"
   location            = local.location
-  resource_group_name = data.azurerm_resource_group.main.name
+  resource_group_name = local.backend_rg_name
   allocation_method   = "Static"
   sku                 = "Standard"
 }
@@ -18,7 +18,7 @@ resource "azurerm_public_ip" "monitoring" {
 resource "azurerm_network_interface" "monitoring" {
   name                = "jomsearch-monitoring-nic"
   location            = local.location
-  resource_group_name = data.azurerm_resource_group.main.name
+  resource_group_name = local.backend_rg_name
 
   ip_configuration {
     name                          = "internal"
@@ -32,10 +32,17 @@ resource "azurerm_network_interface" "monitoring" {
 resource "azurerm_linux_virtual_machine" "monitoring" {
   name                  = "jomsearch-monitoring"
   location              = local.location
-  resource_group_name   = data.azurerm_resource_group.main.name
+  resource_group_name   = local.backend_rg_name
   size                  = var.monitoring_vm_size
   admin_username        = var.admin_username
   network_interface_ids = [azurerm_network_interface.monitoring.id]
+
+  # A managed identity lets the VM authenticate to Azure without stored
+  # secrets. It has no role assignments, so it grants nothing by itself, but
+  # it is the baseline SonarCloud (terraform:S6378) checks for.
+  identity {
+    type = "SystemAssigned"
+  }
 
   disable_password_authentication = true
   admin_ssh_key {

@@ -3,27 +3,6 @@ variable "subscription_id" {
   type        = string
 }
 
-# The app VM, its resource group and VNet were created by hand with the az CLI
-# before we used Terraform. They are only read here (data sources), never
-# managed, so `terraform destroy` can not take down the running site.
-variable "resource_group_name" {
-  description = "Existing resource group that holds the app VM"
-  type        = string
-  default     = "GUTS"
-}
-
-variable "vnet_name" {
-  description = "Existing VNet of the app VM. The monitoring VM joins it so they talk over private IPs"
-  type        = string
-  default     = "gutsVNET"
-}
-
-variable "app_nic_name" {
-  description = "NIC of the app VM, used to look up its private IP for firewall rules"
-  type        = string
-  default     = "gutsVMNic"
-}
-
 variable "backend_subnet_prefix" {
   description = "New subnet for the monitoring VM (the app VM is in 10.0.0.0/24)"
   type        = string
