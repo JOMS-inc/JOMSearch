@@ -1,0 +1,54 @@
+#cloud-config
+# First-boot setup of the monitoring VM: Docker, Prometheus + Grafana from
+# infra/monitoring/docker-compose.yml in the repo, and the nightly DB backup.
+# Log: /var/log/cloud-init-output.log
+package_update: true
+package_upgrade: true
+packages:
+  - ca-certificates
+  - curl
+  - git
+  - fail2ban
+  - unattended-upgrades
+
+write_files:
+  - path: /opt/jomsearch-monitoring.env
+    permissions: "0600"
+    content: |
+      GF_SECURITY_ADMIN_PASSWORD=${grafana_admin_password}
+
+  # Connection for the read-only `backup` role (see backup_role_sql output).
+  - path: /root/.pgpass
+    permissions: "0600"
+    content: |
+      ${app_private_ip}:5432:jomsearch:backup:${backup_password}
+
+  # The backup VM pulls the dump from the app VM, instead of the app VM
+  # pushing it here. So the app VM holds no credentials for this VM, and if
+  # the app VM is compromised it can not delete the backups.
+  # 02:30 is before the crawler starts at 03:00. Keeps 14 days.
+  - path: /usr/local/bin/jomsearch-backup
+    permissions: "0755"
+    content: |
+      #!/bin/sh
+      set -eu
+      dir=/var/backups/jomsearch
+      mkdir -p "$dir"
+      file="$dir/jomsearch-$(date +%F).dump"
+      docker run --rm --network host -v /root/.pgpass:/pgpass:ro -e PGPASSFILE=/pgpass \
+        postgres:18-alpine pg_dump -h ${app_private_ip} -U backup -Fc jomsearch > "$file.tmp"
+      mv "$file.tmp" "$file"
+      find "$dir" -name '*.dump' -mtime +14 -delete
+
+  - path: /etc/cron.d/jomsearch-backup
+    permissions: "0644"
+    content: |
+      30 2 * * * root /usr/local/bin/jomsearch-backup >> /var/log/jomsearch-backup.log 2>&1
+
+runcmd:
+  - curl -fsSL https://get.docker.com | sh
+  - systemctl enable --now docker fail2ban
+  - usermod -aG docker ${admin_username}
+  - git clone --depth 1 --branch ${repo_ref} ${repo_url} /opt/jomsearch
+  - chown -R ${admin_username}:${admin_username} /opt/jomsearch
+  - docker compose -f /opt/jomsearch/infra/monitoring/docker-compose.yml --env-file /opt/jomsearch-monitoring.env up -d

@@ -1,0 +1,11 @@
+# Prometheus on the monitoring VM. It scrapes the app VM's metrics port over
+# the private VNet. The app publishes 2112 on the VM, but the app VM's NSG has
+# no rule for it, so it is only reachable from inside the VNet, never the internet.
+# 10.0.0.4 is the app VM's private IP (`terraform output app_private_ip`).
+global:
+  scrape_interval: 15s
+
+scrape_configs:
+  - job_name: jomsearch
+    static_configs:
+      - targets: ["10.0.0.4:2112"]

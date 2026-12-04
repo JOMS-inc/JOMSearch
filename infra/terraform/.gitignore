@@ -1,0 +1,7 @@
+# State contains the generated Postgres and Grafana passwords.
+*.tfstate
+*.tfstate.*
+.terraform/
+terraform.tfvars
+tfplan
+crash.log

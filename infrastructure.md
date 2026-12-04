@@ -1,0 +1,69 @@
+# Infrastructure (Terraform)
+
+The course requires everything to run on our own VMs, with no managed services. So Postgres moves from Neon into a container on the app VM, and Prometheus + Grafana move to their own monitoring VM, created by Terraform in `infra/terraform`. The monitoring VM also takes the nightly database backups.
+
+```
+                internet
+                   │ 80/443
+   ┌───────────────▼────────────────┐  gutsVNET 10.0.0.0/16
+   │ guts (app VM) 10.0.0.4         │  B2ats v2, P6 disk
+   │ nginx, search-api, crawler,    │
+   │ postgres (container)           │
+   └──▲──────────▲───────────┬──────┘
+      │ :2112    │ :5432     │ :3000 (nginx → /grafana/), :22 (ssh -J guts)
+      │ scrape   │ pg_dump   ▼
+   ┌──┴──────────┴──────────────────┐  backendSubnet 10.0.1.0/24 (backendNSG)
+   │ jomsearch-monitoring 10.0.1.20 │  B2pts v2 (ARM), P6 disk, no public IP
+   │ Prometheus, Grafana, backups   │
+   └────────────────────────────────┘
+```
+
+## Why this split
+
+- **Postgres stays next to the app.** That's one VM fewer, and moving Prometheus/Grafana off `guts` frees the ~512 MB they were capped at, which Postgres can now use.
+- **Monitoring on its own VM.** If the app VM falls over, the dashboards still show what happened.
+- **Backups on the monitoring VM.** A dump on the same disk as the database doesn't survive losing that disk or VM. The monitoring VM **pulls** the dump (`pg_dump` over the private network as a read-only `backup` role) instead of the app VM pushing it. So the app VM holds no credentials for the backup VM, and an attacker on the app VM can't delete the backups.
+
+## Free tier
+
+Azure free services include B1s, B2pts v2 and B2ats v2 VMs (750 h/month) and two 64 GB P6 Premium SSDs.
+
+- `guts` is a B2ats v2 on one P6 disk. The monitoring VM is a B2pts v2 (ARM) on the second P6.
+- Microsoft's page says the 750 hours are "in any combination", so two VMs running all month may exceed the pool. Check *Cost Management → Free services* after the first week.
+- The monitoring VM has **no public IP**. You SSH to it through `guts` as a jump host (`ssh -J guts adminuser@10.0.1.20`), and it reaches the internet through Azure's default outbound access. Set `monitoring_public_ip = true` if that ever breaks (~3.65 USD/month).
+
+## What Terraform manages, and what it doesn't
+
+- **Managed:** the backend subnet, its NSG, and the monitoring VM with its NIC.
+- **Only read:** the app VM `guts`, its resource group and VNet. They were created by hand before we used Terraform, and they are read as `data` sources, so `terraform destroy` can't take down the live site.
+- **First boot:** cloud-init (`infra/terraform/cloud-init/monitoring.yaml.tftpl`) installs Docker, clones this repo and starts `infra/monitoring/docker-compose.yml`. Changing the cloud-init file **recreates the VM**, so the Prometheus/Grafana config lives in git instead (`git pull` on the VM picks it up).
+
+## Firewall (backendNSG)
+
+| From | To | Port | Why |
+|---|---|---|---|
+| app VM | monitoring VM | 22 | SSH via jump host |
+| app VM | monitoring VM | 3000 | nginx proxies `/grafana/` |
+| rest of the VNet | – | all | denied (overrides Azure's default allow-VNet rule) |
+
+The monitoring VM reaches the app VM on 2112 (metrics) and 5432 (backup). The app VM's NSG allows VNet traffic and has no internet rule for those ports, so they're private.
+
+## Running it
+
+```sh
+cd infra/terraform
+cp terraform.tfvars.example terraform.tfvars   # subscription_id, grafana_admin_password
+az login
+terraform init && terraform plan && terraform apply
+terraform output -raw backup_role_sql            # run once in Postgres on guts
+```
+
+The state file is local and gitignored, because it contains the generated passwords. Only one person should run `apply`.
+
+## Cutover (not done yet)
+
+1. `terraform apply` with `repo_ref` set to this branch.
+2. App-side change (separate PR): add a `db` service (postgres:18-alpine, volume, healthcheck) to `docker-compose.prod.yml` and publish it as `10.0.0.4:5432:5432`. Publish metrics as `10.0.0.4:2112:2112`. Remove `prometheus`/`grafana`. Point nginx `/grafana/` at `http://10.0.1.20:3000`. Stop copying `monitoring/` in `cd.yml`.
+3. Pause the crawler cron. Then copy Neon into the new container (`pg_dump -Fc "$NEON_URL" | pg_restore --no-owner --no-acl -d ...`), set `DATABASE_URL` in `.env`, and create the backup role.
+4. Copy the `prometheus-data` volume from `guts` to the monitoring VM, so the semester's graphs survive.
+5. Update README, database.md, monitoring.md, deployment.md and CLAUDE.md, which still describe Neon.

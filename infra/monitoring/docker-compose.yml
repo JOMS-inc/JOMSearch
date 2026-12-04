@@ -1,0 +1,47 @@
+# Monitoring stack for its own VM (jomsearch-monitoring, 10.0.1.20, ARM), created by
+# infra/terraform. Runs on that VM from a clone of this repo in /opt/jomsearch:
+#   docker compose -f infra/monitoring/docker-compose.yml --env-file /opt/jomsearch-monitoring.env up -d
+#
+# Prometheus scrapes the app VM over the private network (see prometheus.yml).
+# Grafana is reached through nginx on the app VM at https://jomsearch.dk/grafana/;
+# the Azure NSG only lets the app VM reach port 3000.
+
+services:
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=120d
+      - --storage.tsdb.retention.size=1GB
+    # The VM has ~1 GB RAM and runs nothing else, so the limits are looser
+    # than when this shared the app VM.
+    mem_limit: 384m
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+
+  grafana:
+    image: grafana/grafana:12.1.0
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      GF_SERVER_ROOT_URL: https://jomsearch.dk/grafana/
+      GF_SERVER_SERVE_FROM_SUB_PATH: "true"
+      GF_SECURITY_ADMIN_PASSWORD: ${GF_SECURITY_ADMIN_PASSWORD:?set GF_SECURITY_ADMIN_PASSWORD in the env file}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+    mem_limit: 384m
+    # Dashboards and the datasource are shared with the dev stack.
+    volumes:
+      - ../../monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ../../monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    depends_on:
+      - prometheus
+
+volumes:
+  prometheus-data:
+  grafana-data:
