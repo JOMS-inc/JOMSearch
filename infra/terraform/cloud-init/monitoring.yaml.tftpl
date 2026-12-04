@@ -32,6 +32,8 @@ write_files:
     content: |
       #!/bin/sh
       set -eu
+      # The dump contains password hashes, so only root may read it.
+      umask 077
       dir=/var/backups/jomsearch
       mkdir -p "$dir"
       file="$dir/jomsearch-$(date +%F).dump"

@@ -5,7 +5,7 @@ A small search engine for Wikipedia articles in English and Danish, live at <htt
 ## How it fits together
 
 ```
-browser ──> nginx (TLS) ──> search-api (Go) ──> PostgreSQL on Neon
+browser ──> nginx (TLS) ──> search-api (Go) ──> PostgreSQL (container on the same VM)
                                 │                      ▲
                                 ▼ every search         │ new pages
                          logs/searches.log ──> crawler (nightly, cron) ──> Wikipedia API
@@ -20,7 +20,8 @@ browser ──> nginx (TLS) ──> search-api (Go) ──> PostgreSQL on Neon
 | Migrations | `go-services/internal/db/migrations` | The schema, as versioned goose files |
 
 More detail:
-- [database.md](database.md): why Postgres and Neon, the indexes, the ORM and migration-tool research, the cutover runbook and backups.
+- [database.md](database.md): why Postgres and where it runs, the indexes, the ORM and migration-tool research, the cutover runbooks and backups.
+- [infrastructure.md](infrastructure.md): the Terraform-managed monitoring VM, firewall rules, free tier and backups between the VMs.
 - [testing.md](testing.md): which kinds of tests we have and why.
 - [monitoring.md](monitoring.md): Prometheus and Grafana, which user metrics we collect and why.
 - [SLA.md](SLA.md): service level agreement (uptime, latency, incident response, security).
@@ -67,7 +68,7 @@ server. `.env` lives only on the server and is never copied or committed.
 | Variable         | Default             | Description                          |
 |------------------|---------------------|--------------------------------------|
 | `SESSION_SECRET` | insecure dev key    | Key used to sign session cookies     |
-| `DATABASE_URL`   | local dev Postgres  | PostgreSQL connection URL (prod: Neon, see [database.md](database.md)) |
+| `DATABASE_URL`   | local dev Postgres  | PostgreSQL connection URL (prod: the `db` container, see [database.md](database.md)) |
 | `SEARCH_LOG`     | `../logs/searches.log` | Where searches are logged (read by the crawler) |
 | `CRAWLER_CONTACT`| none                | Contact sent in the crawler's User-Agent |
 | `PORT`           | `8080`              | Port the server listens on           |

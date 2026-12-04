@@ -1,6 +1,6 @@
 # Database
 
-whoknows moved from SQLite to **PostgreSQL**, hosted on **Neon's free tier**. Schema changes are versioned with **goose**, and we use **no ORM**. This file explains why, and how the move is done with (almost) no downtime.
+whoknows moved from SQLite to **PostgreSQL**. It ran on **Neon's free tier** first, and since 2026-12-04 it runs **in a container on our own VM**, because the course allows no managed services. Schema changes are versioned with **goose**, and we use **no ORM**. This file explains why, and how both moves were done with (almost) no downtime.
 
 ## Why PostgreSQL
 
@@ -23,7 +23,7 @@ What we gain over SQLite:
 - **No single-writer lock:** the crawler and the app write at the same time.
 - **Room to grow:** the database can live on its own server, apart from the app.
 
-## Where it runs: Neon free tier
+## Where it runs
 
 | Option | Cost/month | Trade-off |
 |---|---|---|
@@ -31,9 +31,15 @@ What we gain over SQLite:
 | **Neon free tier** | **$0** | managed, autoscaling, 1 GB per project (we use a few MB); scales to zero after 5 min idle, so the first query after a pause takes longer |
 | Azure Flexible Server B1ms | ~$12 + storage | same region as the VM, managed backups |
 
-We chose Neon because the requirement is no cost. To upgrade later (to a paid Neon plan or Azure), we only change `DATABASE_URL`.
+We first chose Neon because the requirement was no cost. Then the course made clear that managed services are not allowed, so on 2026-12-04 we moved to the first row: **Postgres in Docker on the app VM** (`db` in `docker-compose.prod.yml`). The trade-offs in that row turned out small:
 
-Setup:
+- **RAM:** the database is ~15 MB, and moving Prometheus and Grafana to their own VM ([infrastructure.md](infrastructure.md)) freed more memory than Postgres uses (~60 MB, capped at 256 MB).
+- **Backups:** now our job, see [Backups](#backups).
+- **Bonus:** no cold starts. Neon's free tier slept after 5 minutes idle.
+
+Because the app only reads `DATABASE_URL`, the move needed no code change.
+
+Neon setup, kept for reference:
 
 1. Create a Neon project in the region closest to the Azure VM, with a database named `jomsearch`.
 2. Copy the **direct** connection string, not the "pooled" one, into `DATABASE_URL` in `.env` on the server. Add `connect_timeout=15` so the app waits while Neon wakes up.
@@ -88,6 +94,22 @@ How it works here:
 
 Data from SQLite is moved by `cmd/sqlite2pg`, described next.
 
+## Moving production from Neon to Postgres on the VM (done 2026-12-04)
+
+Simpler than the SQLite move, because it is Postgres to Postgres: `pg_dump` and `pg_restore` copy everything, including goose's version table, so the app starts with nothing to migrate.
+
+1. Start the `db` container next to the running app (`up -d --no-deps db`), with a new `POSTGRES_PASSWORD` in `.env`.
+2. Stop the app, so nobody can register while the copy runs and get lost.
+3. Copy the data and compare counts:
+   ```sh
+   docker run --rm -e NEON_URL postgres:18-alpine sh -c 'pg_dump -Fc "$NEON_URL"' > backups/neon-cutover.dump
+   docker compose -f docker-compose.prod.yml exec -T db pg_restore --no-owner --no-acl --exit-on-error -U jomsearch -d jomsearch < backups/neon-cutover.dump
+   ```
+   Users, pages, crawled terms and the highest user id matched (6,388 / 645 / 138 / 6,391).
+4. Point `DATABASE_URL` in `.env` at `db:5432` and start the app.
+
+Downtime was under a minute. **Rollback:** the Neon URL is saved in `.env.bak-2026-12-04` on the server, and the Neon project still exists. Put that URL back in `.env` and restart the app. Anything written after the switch would have to be copied back by hand.
+
 ## Moving production from SQLite to Neon (done 2026-11-19)
 
 `sqlite2pg` copies users, pages and crawled terms in one transaction. It keeps user ids, so existing session cookies keep working, and it can safely run more than once (existing rows are updated, not duplicated). That is what made a short switch possible: copy everything while the old app keeps serving, then copy once more right before the new version goes live.
@@ -123,9 +145,15 @@ Don't use `docker run --env-file .env`: unlike compose, it keeps the quotes arou
 
 ## Backups
 
-- **Neon:** keeps point-in-time history, which lets you restore to an earlier moment. The free tier keeps only a short window, so check the current limit in the Neon console.
-- **Our own copy:** a nightly logical dump on the VM, so we also have a copy outside Neon. In `adminuser`'s crontab (`crontab -e`):
+Without Neon there is no point-in-time restore, so we keep two nightly dumps:
+
+- **On another VM (02:30):** the monitoring VM pulls a `pg_dump` over the private network, as a `backup` role that can only read (`pg_read_all_data`). It keeps 14 days in `/var/backups/jomsearch` (root only). Pulling instead of pushing means the app VM has no credentials for the backup VM, so someone who breaks into the app VM can't delete the backups. Set up by Terraform, see [infrastructure.md](infrastructure.md).
+- **On the app VM (04:00):** a quick local copy for fast restores, in `adminuser`'s crontab (`crontab -e`):
   ```sh
-  0 4 * * * cd $HOME/JOMSearch && umask 077 && set -a && . ./.env && set +a && docker run --rm -e DATABASE_URL postgres:18-alpine sh -c 'pg_dump "$DATABASE_URL"' | gzip > backups/jomsearch-$(date +\%F).sql.gz
+  0 4 * * * cd $HOME/JOMSearch && umask 077 && docker compose -f docker-compose.prod.yml exec -T db pg_dump -U jomsearch jomsearch | gzip > backups/jomsearch-$(date +\%F).sql.gz
   ```
-  `umask 077` makes the dump readable only by `adminuser`, because it contains the password hashes. `. ./.env` loads the file the way bash does, so the quotes are stripped. `-e DATABASE_URL` passes the value into the container without it showing up in the host's process list. The `postgres` image's `pg_dump` must be at least the server's version (Neon runs 18).
+  `umask 077` makes the dump readable only by `adminuser`, because it contains the password hashes.
+
+Restore a pulled dump: copy it to the app VM, then `docker compose -f docker-compose.prod.yml exec -T db pg_restore --clean --no-owner -U jomsearch -d jomsearch < jomsearch-<date>.dump`.
+
+Both copies live in the same Azure region. A copy outside Azure would be the next step.

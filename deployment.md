@@ -11,14 +11,14 @@ push to main → CD builds ghcr.io/joms-inc/jomsearch:{latest,<sha>}
              → smoke test (cURL) → read-only E2E tests against https://jomsearch.dk
 ```
 
-- One Azure VM runs nginx (TLS, ports 80/443), one `search-api` container, Prometheus and Grafana. Postgres is on Neon, outside the VM.
+- The app VM runs nginx (TLS, ports 80/443), one `search-api` container and Postgres. Prometheus and Grafana run on a separate monitoring VM, which also pulls the nightly DB backup (see infrastructure.md).
 - `docker compose up -d` stops the old `search-api` container and then starts the new one (**recreate** strategy). nginx is restarted too, to load new config.
 
 **Downtime:** between the old container stopping and the new one listening, nginx answers 502. With a Go binary that is a few seconds per deploy. The SLA allows this, but it shows up as failed requests.
 
 **Rollback:** every image is also tagged with the commit SHA, so a bad deploy can be undone by revert-and-merge (CD redeploys), or by hand on the VM by running the previous `:<sha>` image. Migrations make rollback harder: a new migration has already run when the old code starts again. That is why breaking schema changes are split across two deploys (see README, "Changing the database schema"): the old code always works against the new schema.
 
-**Single points of failure:** the VM itself (one region, one machine), and the nginx container.
+**Single points of failure:** the app VM itself (one region, one machine, now also running Postgres), and the nginx container. Monitoring and the backups are on a second VM, so they survive it.
 
 ## Strategies we considered
 
@@ -36,13 +36,13 @@ push to main → CD builds ghcr.io/joms-inc/jomsearch:{latest,<sha>}
 What already makes the app easy to scale out:
 
 - **Stateless app.** Sessions are signed cookies (`SESSION_SECRET`), so any instance can serve any request and no sticky sessions are needed.
-- **Database outside the VM.** Neon scales on its own, and all instances share it. Migrations run behind a Postgres session lock, so several instances starting at once is safe.
+- **One shared database.** All app instances talk to the same Postgres over `DATABASE_URL`, and migrations run behind a Postgres session lock, so several instances starting at once is safe. Scaling past one VM means moving Postgres to its own VM first (only `DATABASE_URL` changes).
 - **Search uses a GIN index**, so search time grows slowly with the number of pages (see database.md).
 
 What would have to change first:
 
 - **The search log is a file on the VM** that the crawler reads. With several app instances on several machines, each would write its own file. We would ship logs to one place (e.g. a `search_log` table, or Loki) before scaling out.
 - **The weather API** calls Open-Meteo on every request. More traffic means more upstream calls. A short in-memory cache (the weather changes slowly) would fix this.
-- **Neon free tier scales to zero** after 5 minutes idle, so the first request after a pause is slow. A paid tier or a keep-alive would remove that.
+- **Postgres is a single point of failure** on the app VM. A standby replica on a second VM (streaming replication) would be the next step for high availability.
 
 Order we would scale in: (1) a bigger VM (vertical, a single setting); (2) several `search-api` replicas on the same VM behind nginx (`deploy.replicas` in compose); (3) several VMs behind an Azure Load Balancer, or a managed orchestrator (Kubernetes / Azure Container Apps) once one machine is no longer enough.

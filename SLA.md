@@ -35,8 +35,7 @@ Not covered:
 Does not count as downtime:
 
 - **Planned maintenance** that is announced at least 24 h in advance in the repository (an issue or the README), limited to 2 h per month. A normal deploy (CD restarting the containers) takes under a minute and also does not count.
-- **Database cold starts.** Neon's free tier scales to zero after 5 minutes without traffic, so the first query after a pause can take a few seconds. This is a known limit of the free tier.
-- **Outages at Azure, Neon or the DNS provider** that we cannot control.
+- **Outages at Azure or the DNS provider** that we cannot control.
 
 ## 3. Response and resolution
 
@@ -55,17 +54,17 @@ After each critical incident we write a short postmortem: what happened, why, an
 - All traffic uses HTTPS (Let's Encrypt certificate). HTTP is redirected to HTTPS.
 - Passwords are hashed with bcrypt. Old MD5 hashes from the legacy app are upgraded to bcrypt the next time the user logs in.
 - Sessions use signed cookies. Secrets live only in `.env` on the server and in GitHub Secrets, never in git.
-- Only ports 22, 80 and 443 are reachable from the internet. The app itself, the metrics port (2112), Prometheus and Grafana's own port are not; Grafana is only reachable through nginx and requires a login.
+- Only ports 22, 80 and 443 on the app VM are reachable from the internet. The app itself, the database, the metrics port (2112), Prometheus and Grafana's own port are not. The monitoring VM has no public IP at all, and Grafana is only reachable through nginx and requires a login.
 - SSH accepts key logins only (no passwords), and fail2ban bans IPs that keep failing to log in.
 - Every change goes through CI before it is deployed: lint, tests, `govulncheck` for known vulnerabilities in dependencies, a Trivy scan of the Docker image, and SonarCloud.
 - `/go` redirects only to URLs that are in our own database, so it cannot be used as an open redirect.
-- Backups: Neon point-in-time restore, plus a nightly `pg_dump` on the VM that only the service user can read.
+- Backups: two nightly `pg_dump`s, kept 14 days, readable only by the admin user. One is on the app VM, and one is pulled to the separate monitoring VM by a read-only database role.
 
 ## 5. Compliance
 
 - **GDPR:** the only personal data stored is username, email and a password hash. Search queries are logged without user ID or IP address and are used only to decide which pages to crawl. Users can ask for their account to be deleted through a GitHub issue. We delete it within 30 days.
 - **Wikipedia:** content is used under CC BY-SA, and the crawler uses the official Wikipedia API.
-- **Data location:** the VM runs in Azure. The database runs on Neon in AWS `eu-central-1` (Frankfurt), so data stays in the EU.
+- **Data location:** both VMs, the database and the backups are in Azure Sweden Central, so data stays in the EU.
 
 ## 6. Compensation
 

@@ -61,8 +61,10 @@ resource "azurerm_linux_virtual_machine" "monitoring" {
   # backup job on first boot. We use it instead of a remote-exec provisioner
   # because Terraform then needs no SSH connection (the VM has no public IP),
   # and it is logged on the VM in /var/log/cloud-init-output.log.
-  # Changing it forces a NEW VM (custom_data is ForceNew), so the service
-  # config is cloned from git instead of embedded here.
+  # cloud-init only runs on first boot, and changing custom_data would
+  # force a NEW VM, so later edits are ignored (see lifecycle below): fix a
+  # running VM by hand, and the template is used for the next rebuild.
+  # The service config is cloned from git instead of embedded here.
   custom_data = base64encode(templatefile("${path.module}/cloud-init/monitoring.yaml.tftpl", {
     repo_url               = var.repo_url
     repo_ref               = var.repo_ref
@@ -73,7 +75,7 @@ resource "azurerm_linux_virtual_machine" "monitoring" {
   }))
 
   lifecycle {
-    # A newer Debian image must not replace a running VM.
-    ignore_changes = [source_image_reference]
+    # A newer Debian image or an edited cloud-init must not replace a running VM.
+    ignore_changes = [source_image_reference, custom_data]
   }
 }

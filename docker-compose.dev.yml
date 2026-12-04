@@ -22,7 +22,7 @@ services:
       db:
         condition: service_healthy
 
-  # Local PostgreSQL. Production uses Neon instead (see database.md).
+  # Local PostgreSQL, same image as production (see database.md).
   # Also reachable from the host on :5432, e.g. for `go test` with
   # TEST_DATABASE_URL=postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable
   db:

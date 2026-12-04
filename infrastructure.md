@@ -60,10 +60,11 @@ terraform output -raw backup_role_sql            # run once in Postgres on guts
 
 The state file is local and gitignored, because it contains the generated passwords. Only one person should run `apply`.
 
-## Cutover (not done yet)
+## Cutover (done 2026-12-04)
 
-1. `terraform apply` with `repo_ref` set to this branch.
-2. App-side change (separate PR): add a `db` service (postgres:18-alpine, volume, healthcheck) to `docker-compose.prod.yml` and publish it as `10.0.0.4:5432:5432`. Publish metrics as `10.0.0.4:2112:2112`. Remove `prometheus`/`grafana`. Point nginx `/grafana/` at `http://10.0.1.20:3000`. Stop copying `monitoring/` in `cd.yml`.
-3. Pause the crawler cron. Then copy Neon into the new container (`pg_dump -Fc "$NEON_URL" | pg_restore --no-owner --no-acl -d ...`), set `DATABASE_URL` in `.env`, and create the backup role.
-4. Copy the `prometheus-data` volume from `guts` to the monitoring VM, so the semester's graphs survive.
-5. Update README, database.md, monitoring.md, deployment.md and CLAUDE.md, which still describe Neon.
+1. `terraform apply` created the monitoring VM. cloud-init installed Docker and started Prometheus + Grafana without a public IP (outbound access works).
+2. On the app VM: started the `db` container, stopped the app, copied Neon into it with `pg_dump`/`pg_restore`, pointed `DATABASE_URL` at `db:5432` and started the app (under a minute of downtime, see database.md).
+3. Copied the `prometheus-data` and `grafana-data` volumes to the monitoring VM, so the semester's graphs and Grafana's login are kept. The old volumes are still on the app VM (`jomsearch_prometheus-data`, `jomsearch_grafana-data`) as a fallback, and can be removed with `docker volume rm` once we trust the new VM.
+4. Created the `backup` role (`terraform output -raw backup_role_sql`) and ran the backup job once by hand.
+
+The monitoring VM was first cloned from the `feature/terraform-vms` branch. After the merge it was switched to `main` (`git fetch origin main && git checkout -B main FETCH_HEAD`).

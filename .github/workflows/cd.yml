@@ -57,13 +57,15 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Copy compose file, nginx and monitoring config to server
+      # Monitoring config is not copied: Prometheus and Grafana run on their
+      # own VM, which pulls infra/monitoring from git (see infrastructure.md).
+      - name: Copy compose file and nginx config to server
         uses: appleboy/scp-action@ff85246acaad7bdce478db94a363cd2bf7c90345 # v1.0.0
         with:
           host: ${{ secrets.SSH_HOST }}
           username: ${{ secrets.SSH_USER }}
           key: ${{ secrets.SSH_KEY }}
-          source: docker-compose.prod.yml,nginx/nginx.conf,monitoring
+          source: docker-compose.prod.yml,nginx/nginx.conf
           target: ~/JOMSearch
 
       - name: Pull new image and restart
@@ -78,8 +80,8 @@ jobs:
             docker compose -f docker-compose.prod.yml pull
             docker compose -f docker-compose.prod.yml up -d
             # up -d doesn't restart containers whose only change is a mounted
-            # config file, so restart them to load the copied nginx/monitoring config.
-            docker compose -f docker-compose.prod.yml restart nginx prometheus
+            # config file, so restart nginx to load the copied config.
+            docker compose -f docker-compose.prod.yml restart nginx
             docker image prune -f
 
   # Smoke test: a quick sanity check that the live site responds after deploy.
