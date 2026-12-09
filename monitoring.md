@@ -77,6 +77,8 @@ it over that file.
 What the data showed us, with the date we looked. Numbers come from
 Prometheus (PromQL in parentheses) and `~/crawler.log` on the app VM.
 
+![Dashboard from 2026-11-20 to 2026-12-09](docs/screenshots/2026-12-09-dashboard-semester.png)
+
 - **2026-12-09: about a third of searches find nothing, and the crawler is
   not closing the gap.** The zero-result rate was 0.29–0.34 every day from
   2026-11-21 to 2026-12-01, then 0.43–0.50 from 2026-12-02 to 2026-12-05
