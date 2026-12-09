@@ -72,7 +72,7 @@ The state file is local and gitignored, because it contains the generated passwo
 
 1. `terraform apply` created the monitoring VM. cloud-init installed Docker and started Prometheus + Grafana without a public IP (outbound access works).
 2. On the app VM: started the `db` container, stopped the app, copied Neon into it with `pg_dump`/`pg_restore`, pointed `DATABASE_URL` at `db:5432` and started the app (under a minute of downtime, see database.md).
-3. Copied the `prometheus-data` and `grafana-data` volumes to the monitoring VM, so the semester's graphs and Grafana's login are kept. The old volumes are still on the app VM (`jomsearch_prometheus-data`, `jomsearch_grafana-data`) as a fallback, and can be removed with `docker volume rm` once we trust the new VM.
+3. Copied the `prometheus-data` and `grafana-data` volumes to the monitoring VM, so the semester's graphs and Grafana's login are kept. The old volumes on the app VM were kept as a fallback and removed on 2026-12-08.
 4. Created the `backup` role (`terraform output -raw backup_role_sql`) and ran the backup job once by hand.
 
 The monitoring VM was first cloned from the `feature/terraform-vms` branch. After the merge it was switched to `main` (`git fetch origin main && git checkout -B main FETCH_HEAD`).
