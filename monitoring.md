@@ -74,7 +74,61 @@ it over that file.
 
 ## Findings
 
-Fill this in during the semester (with dates and screenshots in
-`docs/screenshots/`). These are what to bring up at the exam.
+What the data showed us, with the date we looked. Numbers come from
+Prometheus (PromQL in parentheses) and `~/crawler.log` on the app VM.
 
-- _e.g. 2026-12-01: zero-result rate for `da` was 40%, the crawler only fetched English pages…_
+![Dashboard from 2026-11-20 to 2026-12-09](docs/screenshots/2026-12-09-dashboard-semester.png)
+
+- **2026-12-09: about a third of searches find nothing, and the crawler is
+  not closing the gap.** The zero-result rate was 0.29–0.34 every day from
+  2026-11-21 to 2026-12-01, then 0.43–0.50 from 2026-12-02 to 2026-12-05
+  (`sum(increase(jomsearch_searches_total{outcome="zero"}[1d])) /
+  sum(increase(jomsearch_searches_total[1d]))`). It never dropped after the
+  nightly crawls, which is what the "Zero-result rate" panel was meant to show.
+  The search log keeps growing (235 distinct searches on 2026-11-20, 9,267 on
+  2026-12-09), while the database holds 737 pages.
+
+- **2026-12-09: Wikipedia rate-limits the crawler every night.** In all 20
+  runs from 2026-11-20 to 2026-12-09, the first 10 terms succeeded and the
+  next 10 failed with `429 Too Many Requests` (`grep msg=done
+  ~/crawler.log`). A failed term counts against `-max-terms` (20), so the
+  crawler spends half its budget on requests that cannot succeed, and only
+  adds 8–49 pages a night. Fix: stop the run (or honour `Retry-After`) on the
+  first 429 instead of carrying on, and spread requests out more.
+
+- **2026-12-09: the click-through rate has no data.** `/go` counts clicks
+  correctly (one test click showed up as
+  `jomsearch_result_clicks_total{rank="1"}`), but before that the metric did
+  not exist at all: the simulator only calls the search endpoints and never
+  opens a result, and there are no real users. So the "Do results actually
+  help?" and "Is our ranking good?" questions can't be answered yet. A metric
+  is only useful if something produces the behaviour it measures.
+
+- **2026-12-09: nobody searches in Danish.** All searches since metrics
+  started are `language="en"`, and the database has no Danish pages. Danish
+  support costs code and tests but has had no users.
+
+- **2026-12-09: the simulation stopped on 2026-12-05.** Searches went from
+  1,000–2,000 a day (peak 1,972 on 2026-12-03) to 0–3 a day from 2026-12-06
+  (the course took the simulation down in week 13). Because of this, any
+  graph after 2026-12-05 shows almost no traffic.
+
+- **2026-12-09: a quarter of all requests hit routes that don't exist.**
+  Unmatched routes returned 33,659 × 404 out of 142,792 requests in 30 days
+  (`sum by (status) (increase(jomsearch_http_requests_total{route="unmatched"}[30d]))`),
+  1,000–6,500 a day, and they continued after the simulation stopped. The
+  nginx log for the last 3 days shows scanners looking for secrets
+  (`/.env`, `/.env.bak`, `/.git/config`, `/info.php`) and browsers asking for
+  `/favicon.ico` and `/robots.txt`, which we don't serve. Labelling them all
+  `unmatched` kept them from creating new time series.
+
+- **2026-12-09: search is fast, the only 5xx errors come from the weather
+  API.** Search latency over 30 days: p50 70 ms, p95 97 ms
+  (`histogram_quantile(0.95, sum by (le) (rate(jomsearch_search_duration_seconds_bucket[30d])))`),
+  well inside the SLA. The only server errors in 30 days were 5 × 502 on
+  `GET /api/weather`, which returns 502 when the third-party weather service
+  doesn't answer.
+
+- **2026-12-09: logins: 6,411 successful and 958 failed in 30 days**
+  (`jomsearch_logins_total`), plus 3,864 registrations, almost all from the
+  simulator while it ran. 13% of logins failed.
