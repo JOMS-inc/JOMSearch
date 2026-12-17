@@ -10,6 +10,8 @@ packages:
   - git
   - fail2ban
   - unattended-upgrades
+  # Not in the Debian 13 cloud image; without it the backup in /etc/cron.d never runs.
+  - cron
 
 write_files:
   - path: /opt/jomsearch-monitoring.env
