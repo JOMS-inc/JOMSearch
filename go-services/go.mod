@@ -1,6 +1,6 @@
 module github.com/JOMS-inc/JOMSearch/go-services
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/gorilla/sessions v1.4.0
