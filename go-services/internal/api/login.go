@@ -73,14 +73,16 @@ func loginUser(db *sql.DB, w http.ResponseWriter, r *http.Request, username, pas
 	// Legacy MD5 rows (e.g. the seeded admin user) get silently upgraded
 	// to bcrypt the first time they successfully log in.
 	if looksLikeMD5(stored) {
-		if newHash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost); err == nil {
-			if _, err := db.Exec(`UPDATE users SET password = $1 WHERE id = $2`, string(newHash), id); err != nil {
-				log.Printf("login: upgrade password hash for user %d: %v", id, err)
-			}
+		stored, err = upgradeLegacyHash(db, id, password, stored)
+		if err != nil {
+			return http.StatusInternalServerError, "database error", false
+		}
+		if !checkPassword(password, stored) {
+			return fail(http.StatusUnauthorized, "Invalid username or password.")
 		}
 	}
 
-	if err := loginSession(w, r, email); err != nil {
+	if err := loginSession(w, r, email, stored); err != nil {
 		return http.StatusInternalServerError, "internal error", false
 	}
 	metrics.Logins.WithLabelValues("success").Inc()
@@ -89,6 +91,31 @@ func loginUser(db *sql.DB, w http.ResponseWriter, r *http.Request, username, pas
 		return http.StatusOK, "Logged in. You must change your password before using the site.", true
 	}
 	return http.StatusOK, "Logged in.", false
+}
+
+// upgradeLegacyHash replaces a legacy MD5 hash that password was just checked
+// against with a bcrypt hash, and returns the hash that is in the database
+// afterwards. If the password was changed or locked in the meantime, nothing
+// is written and that newer value is returned, so the caller must check it.
+func upgradeLegacyHash(db *sql.DB, id int64, password, stored string) (string, error) {
+	newHash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+	if err != nil {
+		log.Printf("login: upgrade password hash for user %d: %v", id, err)
+		return stored, nil // the MD5 hash still works; try again next time
+	}
+	res, err := db.Exec(`UPDATE users SET password = $1 WHERE id = $2 AND password = $3`, string(newHash), id, stored)
+	if err != nil {
+		log.Printf("login: upgrade password hash for user %d: %v", id, err)
+		return stored, nil
+	}
+	if n, err := res.RowsAffected(); err != nil {
+		return "", err
+	} else if n == 1 {
+		return string(newHash), nil
+	}
+	var current string
+	err = db.QueryRow(`SELECT password FROM users WHERE id = $1`, id).Scan(&current)
+	return current, err
 }
 
 // LoginSubmitHandler handles the login form (POST /login) and redirects to

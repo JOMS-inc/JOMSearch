@@ -53,7 +53,7 @@ After each critical incident we write a short postmortem: what happened, why, an
 
 - All traffic uses HTTPS (Let's Encrypt certificate). HTTP is redirected to HTTPS.
 - Passwords are hashed with bcrypt. Old MD5 hashes from the legacy app are upgraded to bcrypt the next time the user logs in.
-- Sessions use signed cookies. Secrets live only in `.env` on the server and in GitHub Secrets, never in git.
+- Sessions use signed cookies. Changing the password logs out all other sessions. Secrets live only in `.env` on the server and in GitHub Secrets, never in git.
 - Only ports 22, 80 and 443 on the app VM are reachable from the internet. The app itself, the database, the metrics port (2112), Prometheus and Grafana's own port are not. The monitoring VM has no public IP at all, and Grafana is only reachable through nginx and requires a login.
 - SSH accepts key logins only (no passwords), and fail2ban bans IPs that keep failing to log in.
 - Every change goes through CI before it is deployed: lint, tests, `govulncheck` for known vulnerabilities in dependencies, a Trivy scan of the Docker image, and SonarCloud.

@@ -47,7 +47,7 @@ func ChangePasswordHandler(w http.ResponseWriter, r *http.Request) {
 
 // ChangePasswordSubmitHandler handles POST /change-password: verifies the
 // current password, stores a bcrypt hash of the new one and clears the
-// must_change_password flag.
+// must_change_password flag. All other sessions of the user are logged out.
 //
 // @Summary  Change password
 // @Tags     auth
@@ -107,11 +107,28 @@ func ChangePasswordSubmitHandler(db *sql.DB) http.HandlerFunc {
 			return
 		}
 
-		if _, err := db.Exec(
-			`UPDATE users SET password = $1, must_change_password = FALSE WHERE id = $2`,
-			string(hash), user.ID,
-		); err != nil {
+		// Only replace the hash that was checked above. If the password was
+		// changed or locked in the meantime, that must win.
+		res, err := db.Exec(
+			`UPDATE users SET password = $1, must_change_password = FALSE WHERE id = $2 AND password = $3`,
+			string(hash), user.ID, stored,
+		)
+		if err != nil {
 			http.Error(w, "database error", http.StatusInternalServerError)
+			return
+		}
+		if n, err := res.RowsAffected(); err != nil {
+			http.Error(w, "database error", http.StatusInternalServerError)
+			return
+		} else if n == 0 {
+			fail("Your password was changed in the meantime. Log in again.")
+			return
+		}
+
+		// The new hash ends every session made with the old one, including
+		// this one, so give this browser a new session.
+		if err := loginSession(w, r, user.Email, string(hash)); err != nil {
+			http.Error(w, "internal error", http.StatusInternalServerError)
 			return
 		}
 
