@@ -85,8 +85,21 @@ services:
       # live/ holds symlinks into archive/, so both must be mounted.
       - /etc/letsencrypt/live/jomsearch.dk:/etc/letsencrypt/live/jomsearch.dk:ro
       - /etc/letsencrypt/archive/jomsearch.dk:/etc/letsencrypt/archive/jomsearch.dk:ro
+      - certbot-webroot:/var/www/certbot:ro
     depends_on:
       - app
 
+  # Renews the TLS certificate when it has less than a third of its lifetime
+  # left, and does nothing otherwise. One-shot job like the crawler, run from
+  # cron, which then reloads nginx to load the new certificate (deployment.md).
+  certbot:
+    image: certbot/certbot:v5.12.1
+    profiles: ["certbot"]
+    command: ["renew", "--webroot", "--webroot-path", "/var/www/certbot"]
+    volumes:
+      - /etc/letsencrypt:/etc/letsencrypt
+      - certbot-webroot:/var/www/certbot
+
 volumes:
   pg-data:
+  certbot-webroot:
