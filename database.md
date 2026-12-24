@@ -130,7 +130,7 @@ What we did:
 
 Downtime was only the container restart during the deploy, a few seconds. A user who registered between the final copy and the deploy (a few minutes) would have been lost. We watched the user count beforehand and nobody registered in that time.
 
-**Don't run `sqlite2pg` again now that production writes to Postgres.** It would overwrite newer rows, such as changed passwords, with the old values from SQLite.
+**Don't run `sqlite2pg` again now that production writes to Postgres.** It would overwrite newer rows, such as changed passwords, with the old values from SQLite. It would also bring back the leaked hashes of the [locked accounts](#locked-accounts), and the migration that locks them does not run twice.
 
 For reference, to run `sqlite2pg` on the server instead of a laptop, go through compose so `.env` is read correctly:
 
@@ -161,6 +161,12 @@ Both copies live in the same Azure region. A copy outside Azure would be the nex
 ## Locked accounts
 
 Migration `00003_lock_leaked_accounts.sql` locks the 9 accounts from the old SQLite file in our git history, as long as they are still flagged with `must_change_password`. It replaces the password hash with `!locked`, which no password matches. Flagging alone was not enough: the change-password page only asks for the current password, and that is what leaked.
+
+After the deploy, this must return 9:
+
+```sql
+SELECT count(*) FROM users WHERE password = '!locked';
+```
 
 To open one again, make a temporary password and its bcrypt hash:
 

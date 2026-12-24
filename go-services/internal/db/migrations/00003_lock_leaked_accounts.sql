@@ -10,7 +10,8 @@
 --
 -- They are picked by id, not by "looks like MD5": a login turns MD5 into
 -- bcrypt, and that account would be missed. An account that is no longer
--- flagged has a new password that did not leak, so it is left alone.
+-- flagged already has a new password, so it is left alone. We can't tell who
+-- chose that password, so check after the deploy that all 9 are locked.
 
 -- +goose Up
 UPDATE users
