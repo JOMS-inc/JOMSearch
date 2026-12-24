@@ -1,7 +1,12 @@
 package db_test
 
 import (
+	"crypto/md5"
+	"database/sql"
+	"encoding/hex"
 	"testing"
+
+	"golang.org/x/crypto/bcrypt"
 
 	"github.com/JOMS-inc/JOMSearch/go-services/internal/db"
 	"github.com/JOMS-inc/JOMSearch/go-services/internal/testdb"
@@ -64,13 +69,9 @@ func TestMigrationFlagsMD5Users(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Pretend migration 2 has not run yet, then migrate.
-	if _, err := conn.Exec(`DELETE FROM goose_db_version WHERE version_id = 2`); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.Migrate(conn); err != nil {
-		t.Fatal(err)
-	}
+	// Later migrations must be pending too: goose refuses to run an older
+	// one after a newer one.
+	migrateAgainFrom(t, conn, 2)
 
 	for user, want := range map[string]bool{"legacy": true, "modern": false} {
 		var got bool
@@ -79,6 +80,80 @@ func TestMigrationFlagsMD5Users(t *testing.T) {
 		}
 		if got != want {
 			t.Errorf("%s: must_change_password = %v, want %v", user, got, want)
+		}
+	}
+}
+
+// migrateAgainFrom makes goose forget version and everything after it, then
+// migrates, so those migrations run on the rows the test has inserted.
+func migrateAgainFrom(t *testing.T, conn *sql.DB, version int) {
+	t.Helper()
+	if _, err := conn.Exec(`DELETE FROM goose_db_version WHERE version_id >= $1`, version); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Migrate(conn); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestMigrationLocksOnlyFlaggedUsers(t *testing.T) {
+	conn := testdb.New(t)
+
+	sum := md5.Sum([]byte("made-up password"))
+	md5Hash := hex.EncodeToString(sum[:])
+	bcryptHash, err := bcrypt.GenerateFromPassword([]byte("made-up password"), bcrypt.MinCost)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	type user struct {
+		email, password string
+		flagged         bool
+	}
+	before := map[string]user{
+		"flagged-md5":    {"flagged-md5@example.com", md5Hash, true},
+		"flagged-bcrypt": {"flagged-bcrypt@example.com", string(bcryptHash), true}, // upgraded by a login, never changed
+		"normal":         {"normal@example.com", string(bcryptHash), false},
+		"cleared":        {"cleared@example.com", string(bcryptHash), true}, // the flag is cleared below
+	}
+	for name, u := range before {
+		if _, err := conn.Exec(
+			`INSERT INTO users (username, email, password, must_change_password) VALUES ($1, $2, $3, $4)`,
+			name, u.email, u.password, u.flagged,
+		); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// "cleared" was flagged and has since chosen a new password, the way
+	// ChangePasswordSubmitHandler stores it.
+	newHash, err := bcrypt.GenerateFromPassword([]byte("another made-up password"), bcrypt.MinCost)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.Exec(
+		`UPDATE users SET password = $1, must_change_password = FALSE WHERE username = 'cleared'`, string(newHash),
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	migrateAgainFrom(t, conn, 3)
+
+	want := map[string]user{
+		"flagged-md5":    {"flagged-md5@example.com", "!locked", true},
+		"flagged-bcrypt": {"flagged-bcrypt@example.com", "!locked", true},
+		"normal":         before["normal"],
+		"cleared":        {"cleared@example.com", string(newHash), false},
+	}
+	for name, w := range want {
+		var got user
+		if err := conn.QueryRow(
+			`SELECT email, password, must_change_password FROM users WHERE username = $1`, name,
+		).Scan(&got.email, &got.password, &got.flagged); err != nil {
+			t.Fatal(err)
+		}
+		if got != w {
+			t.Errorf("%s: got %+v, want %+v", name, got, w)
 		}
 	}
 }
