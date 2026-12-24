@@ -49,7 +49,7 @@ func newTestApp(t *testing.T) *testApp {
 	RegisterSearchRoutes(mux, conn)
 	SetDB(conn)
 
-	srv := httptest.NewServer(mux)
+	srv := httptest.NewServer(RequirePasswordChange(mux))
 	t.Cleanup(srv.Close)
 
 	jar, err := cookiejar.New(nil)

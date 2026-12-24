@@ -130,7 +130,7 @@ What we did:
 
 Downtime was only the container restart during the deploy, a few seconds. A user who registered between the final copy and the deploy (a few minutes) would have been lost. We watched the user count beforehand and nobody registered in that time.
 
-**Don't run `sqlite2pg` again now that production writes to Postgres.** It would overwrite newer rows, such as changed passwords, with the old values from SQLite.
+**Don't run `sqlite2pg` again now that production writes to Postgres.** It would overwrite newer rows, such as changed passwords, with the old values from SQLite. It would also bring back the leaked hashes of the [locked accounts](#locked-accounts), and the migration that locks them does not run twice.
 
 For reference, to run `sqlite2pg` on the server instead of a laptop, go through compose so `.env` is read correctly:
 
@@ -154,6 +154,33 @@ Without Neon there is no point-in-time restore, so we keep two nightly dumps:
   ```
   `umask 077` makes the dump readable only by `adminuser`, because it contains the password hashes.
 
-Restore a pulled dump: copy it to the app VM, then `docker compose -f docker-compose.prod.yml exec -T db pg_restore --clean --no-owner -U jomsearch -d jomsearch < jomsearch-<date>.dump`.
+Restore a pulled dump: copy it to the app VM, then `docker compose -f docker-compose.prod.yml exec -T db pg_restore --clean --no-owner -U jomsearch -d jomsearch < jomsearch-<date>.dump`. Stop the app before the restore and start it again afterwards: a dump from before migration 3 contains the leaked password hashes, and they are only locked again when the app starts and migrates.
 
 Both copies live in the same Azure region. A copy outside Azure would be the next step.
+
+## Locked accounts
+
+Migration `00003_lock_leaked_accounts.sql` locks the 9 accounts from the old SQLite file in our git history, as long as they are still flagged with `must_change_password`. It replaces the password hash with `!locked`, which no password matches. Flagging alone was not enough: the change-password page only asks for the current password, and that is what leaked.
+
+After the deploy, this must return 9:
+
+```sql
+SELECT count(*) FROM users WHERE password = '!locked';
+```
+
+To open one again, make a temporary password and its bcrypt hash:
+
+```sh
+openssl rand -base64 15
+docker run --rm -it httpd:2.4-alpine htpasswd -nBC 10 temp   # the hash is the part after "temp:"
+```
+
+Then fill in the id and the hash, and run this in `psql` on the app VM. It must say `UPDATE 1`:
+
+```sql
+UPDATE users SET password = 'HASH', must_change_password = TRUE WHERE id = 0 AND password = '!locked';
+```
+
+The temporary password only gives access to the change-password page until a new one is chosen.
+
+These are course accounts without real people behind them. In a real system we would verify the owner first, for example with a one-time code to the email in the database. Knowing the username, email or old password proves nothing, because those leaked.

@@ -16,7 +16,7 @@ We set up a variety of test types instead of covering one type exhaustively. Tes
 |---|---|---|---|---|---|
 | Unit | Password checks (`checkPassword`, `looksLikeMD5`) and input parsing (`parseInput`) | `go-services/internal/api/login_test.go`, `input_test.go` | ✓ | ✓ | |
 | Fuzz | `parseInput` with random bodies; must never panic | `FuzzParseInput` in `input_test.go` | ✓ (seed corpus; full fuzzing by hand) | ✓ (seed corpus) | |
-| Integration | Real router, handlers, templates, sessions and a real PostgreSQL DB over HTTP: pages, search API, register/login/logout, error cases, legacy MD5 → bcrypt upgrade | `internal/api/integration_test.go` | ✓ | ✓ | |
+| Integration | Real router, handlers, templates, sessions and a real PostgreSQL DB over HTTP: pages, search API, register/login/logout, error cases, legacy MD5 → bcrypt upgrade, forced password change and locked accounts | `internal/api/integration_test.go`, `change_password_test.go` | ✓ | ✓ | |
 | Mock | The weather feature with a fake Open-Meteo server: response mapping, bad coordinates, upstream errors | `internal/api/weather_test.go` | ✓ | ✓ | |
 | End-to-end | A real browser (Chromium via Playwright) clicking through search, navigation, layout and the full auth flow | `e2e/tests/*.spec.ts` | ✓ | ✓ (all) | ✓ (`@readonly` only) |
 | Accessibility | Every public page against axe-core's WCAG 2.1 A/AA and best-practice rules | `e2e/tests/accessibility.spec.ts` | ✓ | ✓ | ✓ (`@readonly`) |
