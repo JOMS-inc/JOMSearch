@@ -70,7 +70,7 @@ server. `.env` lives only on the server and is never copied or committed.
 | `SESSION_SECRET` | insecure dev key    | Key used to sign session cookies     |
 | `DATABASE_URL`   | local dev Postgres  | PostgreSQL connection URL (prod: the `db` container, see [database.md](database.md)) |
 | `SEARCH_LOG`     | `../logs/searches.log` | Where searches are logged (read by the crawler) |
-| `CRAWLER_CONTACT`| none                | Contact sent in the crawler's User-Agent |
+| `CRAWLER_CONTACT`| none (prod: this repo's URL) | Contact sent in the crawler's User-Agent. Without it Wikipedia allows 10 requests a minute instead of 200 |
 | `PORT`           | `8080`              | Port the server listens on           |
 | `METRICS_PORT`   | `2112`              | Port for Prometheus `/metrics` (not public) |
 | `GF_SECURITY_ADMIN_PASSWORD` | none (required in prod) | Grafana admin password, see [monitoring.md](monitoring.md) |
@@ -116,8 +116,10 @@ jq -r 'select(.results == 0) | .query' logs/searches.log | sort | uniq -c | sort
 ```
 
 The crawler uses the same log to decide what to fetch: searches that found nothing
-come first, then the most popular. It fetches up to 20 terms per run at about one
-request per second, and skips terms it fetched within the last 7 days.
+come first, then the most popular. Searches it has never fetched go before ones it
+fetched more than 7 days ago, so it works through the whole log. It fetches up to 300
+terms per run at about one request per second. If Wikipedia answers 429, it waits as
+long as `Retry-After` says and stops the run if that doesn't help.
 
 ```sh
 # Locally

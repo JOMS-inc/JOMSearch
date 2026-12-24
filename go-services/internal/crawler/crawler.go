@@ -13,11 +13,13 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"net/url"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -46,53 +48,59 @@ type Crawler struct {
 	PagesPerTerm int           // articles to fetch per search term
 	Delay        time.Duration // pause between requests (rate limit)
 	Refresh      time.Duration // crawl a term again once it is this old
+	Backoff      time.Duration // shortest wait when asked to slow down; doubles per attempt
 }
 
 // Stats summarises one run.
 type Stats struct {
 	Terms   int // terms fetched
-	Skipped int // terms crawled recently, or not valid
+	Skipped int // terms crawled less than Refresh ago, or not valid
 	Failed  int // terms whose request failed (retried next run)
 	Pages   int // new pages stored
 }
 
-// Run crawls up to maxTerms of terms, in the given order.
+// maxAttempts is how often one term is tried when Wikipedia asks us to slow
+// down, and maxWait the longest pause we accept before trying again.
+const (
+	maxAttempts = 3
+	maxWait     = 2 * time.Minute
+)
+
+// errRateLimited means Wikipedia still refuses requests after waiting.
+var errRateLimited = errors.New("rate limited by Wikipedia")
+
+// Run crawls up to maxTerms of terms. Terms that were never crawled come
+// first, then those older than Refresh, each group in the given order.
 //
 // A failing term is logged and skipped so one bad request does not stop the
-// run; it is not marked as crawled, so the next run tries it again. Only a
-// cancelled context (Ctrl+C, docker stop) ends the run early.
+// run; it is not marked as crawled, so the next run tries it again. The run
+// ends early if the context is cancelled (Ctrl+C, docker stop), or if
+// Wikipedia keeps refusing us: every further request would fail as well.
 func (c *Crawler) Run(ctx context.Context, terms []searchlog.Term, maxTerms int) (Stats, error) {
-	var st Stats
-	for _, t := range terms {
-		if st.Terms+st.Failed >= maxTerms {
-			break
-		}
-		if !validTerm(t) {
-			st.Skipped++
-			continue
-		}
-		recent, err := c.crawledRecently(t)
-		if err != nil {
-			return st, err
-		}
-		if recent {
-			st.Skipped++
-			continue
-		}
-
-		if st.Terms+st.Failed > 0 {
+	due, skipped, err := c.due(terms)
+	st := Stats{Skipped: skipped}
+	if err != nil {
+		return st, err
+	}
+	due = due[:min(len(due), max(maxTerms, 0))]
+	for i, t := range due {
+		if i > 0 {
 			if err := sleep(ctx, c.Delay); err != nil {
 				return st, err
 			}
 		}
 
-		articles, err := c.fetch(ctx, t)
+		articles, err := c.fetchPolitely(ctx, t)
 		if err != nil {
 			if ctx.Err() != nil {
 				return st, ctx.Err()
 			}
-			c.Log.Warn("fetch failed", "query", t.Query, "language", t.Language, "err", err)
 			st.Failed++
+			c.Log.Warn("fetch failed", "query", t.Query, "language", t.Language, "err", err)
+			if errors.Is(err, errRateLimited) {
+				c.Log.Warn("stopping early, the rest is left for the next run", "not_tried", len(due)-i-1)
+				return st, nil
+			}
 			continue
 		}
 		added, err := c.store(t, articles)
@@ -107,24 +115,51 @@ func (c *Crawler) Run(ctx context.Context, terms []searchlog.Term, maxTerms int)
 	return st, nil
 }
 
+// due returns the terms to crawl and how many were skipped. New terms go
+// before old ones: the log keeps every search forever, so otherwise the top
+// terms would take up every run again as soon as they were older than Refresh.
+func (c *Crawler) due(terms []searchlog.Term) (due []searchlog.Term, skipped int, err error) {
+	crawledAt, err := c.crawledAt()
+	if err != nil {
+		return nil, 0, err
+	}
+	var old []searchlog.Term
+	for _, t := range terms {
+		at, crawled := crawledAt[[2]string{t.Query, t.Language}]
+		switch {
+		case !validTerm(t) || crawled && time.Since(at) < c.Refresh:
+			skipped++
+		case crawled:
+			old = append(old, t)
+		default:
+			due = append(due, t)
+		}
+	}
+	return append(due, old...), skipped, nil
+}
+
 func validTerm(t searchlog.Term) bool {
 	n := len([]rune(t.Query))
 	return Languages[t.Language] && n >= 2 && n <= 100
 }
 
-func (c *Crawler) crawledRecently(t searchlog.Term) (bool, error) {
-	var at time.Time
-	err := c.DB.QueryRow(
-		`SELECT crawled_at FROM crawled_terms WHERE query = $1 AND language = $2`,
-		t.Query, t.Language,
-	).Scan(&at)
-	if err == sql.ErrNoRows {
-		return false, nil
-	}
+// crawledAt returns when each term, keyed by query and language, was crawled.
+func (c *Crawler) crawledAt() (map[[2]string]time.Time, error) {
+	rows, err := c.DB.Query(`SELECT query, language, crawled_at FROM crawled_terms`)
 	if err != nil {
-		return false, err
+		return nil, err
 	}
-	return time.Since(at) < c.Refresh, nil
+	defer rows.Close() //nolint:errcheck // rows.Err reports read errors
+	crawledAt := map[[2]string]time.Time{}
+	for rows.Next() {
+		var key [2]string
+		var at time.Time
+		if err := rows.Scan(&key[0], &key[1], &at); err != nil {
+			return nil, err
+		}
+		crawledAt[key] = at
+	}
+	return crawledAt, rows.Err()
 }
 
 // Article is one Wikipedia page as returned by the API.
@@ -143,6 +178,48 @@ type apiResponse struct {
 		Code string `json:"code"`
 		Info string `json:"info"`
 	} `json:"error"`
+}
+
+// slowDownError is a response that asks us to wait before the next request.
+type slowDownError struct {
+	status string
+	wait   time.Duration
+}
+
+func (e *slowDownError) Error() string { return "status " + e.status }
+
+// fetchPolitely is fetch, but when Wikipedia asks us to slow down it waits as
+// long as asked, but at least Backoff, and tries again. It returns
+// errRateLimited if that doesn't help.
+func (c *Crawler) fetchPolitely(ctx context.Context, t searchlog.Term) ([]Article, error) {
+	for attempt := 1; ; attempt++ {
+		articles, err := c.fetch(ctx, t)
+		var slow *slowDownError
+		if !errors.As(err, &slow) {
+			return articles, err
+		}
+		if attempt == maxAttempts || slow.wait > maxWait {
+			return nil, fmt.Errorf("%w: %w", errRateLimited, err)
+		}
+		// A very short Retry-After must not use up all attempts at once.
+		wait := max(slow.wait, c.Backoff<<(attempt-1))
+		c.Log.Info("asked to slow down", "status", slow.status, "wait", wait)
+		if err := sleep(ctx, wait); err != nil {
+			return nil, err
+		}
+	}
+}
+
+// retryAfter reads the Retry-After header, which holds seconds or a date.
+func retryAfter(h http.Header) (time.Duration, bool) {
+	v := h.Get("Retry-After")
+	if s, err := strconv.Atoi(v); err == nil && s >= 0 {
+		return time.Duration(s) * time.Second, true
+	}
+	if at, err := http.ParseTime(v); err == nil {
+		return max(time.Until(at), 0), true
+	}
+	return 0, false
 }
 
 // fetch searches Wikipedia for t and returns the matching articles with
@@ -176,6 +253,13 @@ func (c *Crawler) fetch(ctx context.Context, t searchlog.Term) ([]Article, error
 		return nil, err
 	}
 	defer resp.Body.Close()
+	wait, asked := retryAfter(resp.Header)
+	if resp.StatusCode == http.StatusTooManyRequests && !asked {
+		wait = time.Minute // the limits are per minute
+	}
+	if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusServiceUnavailable && asked {
+		return nil, &slowDownError{status: resp.Status, wait: wait}
+	}
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("status %s", resp.Status)
 	}

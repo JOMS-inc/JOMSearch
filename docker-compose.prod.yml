@@ -43,6 +43,9 @@ services:
       - .env
     environment:
       SEARCH_LOG: /logs/searches.log
+      # Sent to Wikipedia in the User-Agent, so they can reach us. Without
+      # contact details they allow 10 requests a minute, with them 200.
+      CRAWLER_CONTACT: ${CRAWLER_CONTACT:-https://github.com/JOMS-inc/JOMSearch}
     volumes:
       - ./logs:/logs:ro
     depends_on:
