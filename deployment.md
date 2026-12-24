@@ -20,6 +20,18 @@ push to main → CD builds ghcr.io/joms-inc/jomsearch:{latest,<sha>}
 
 **Single points of failure:** the app VM itself (one region, one machine, now also running Postgres), and the nginx container. Monitoring and the backups are on a second VM, so they survive it.
 
+## Certificate renewal
+
+The Let's Encrypt certificate lasts 90 days. The `certbot` service in `docker-compose.prod.yml` renews it when less than a third of that is left, and does nothing otherwise. It runs every night from `adminuser`'s crontab on the app VM:
+
+```
+0 5 * * * cd $HOME/JOMSearch && docker compose -f docker-compose.prod.yml run --rm certbot >> $HOME/certbot.log 2>&1 && docker compose -f docker-compose.prod.yml exec -T nginx nginx -s reload
+```
+
+- **Why webroot:** the first certificate was made with certbot's `standalone` mode, which needs port 80 for itself, so nginx would have to stop for every renewal. With `webroot`, certbot writes a file that nginx serves under `/.well-known/acme-challenge/`, and the site stays up.
+- **Why the reload:** nginx keeps the certificate in memory, so it would go on serving the old one until it was restarted.
+- **Test it** without changing the certificate (this uses Let's Encrypt's test server): `docker compose -f docker-compose.prod.yml run --rm certbot renew --webroot --webroot-path /var/www/certbot --dry-run`
+
 ## Strategies we considered
 
 | Strategy | How it would work for us | Pros | Cons |
