@@ -1,0 +1,67 @@
+# Dependabot version updates: every Monday, one pull request per package
+# manager. CI runs on them like on any other pull request.
+#
+# Not covered, because they are plain text in the workflows. Update by hand:
+#   - golangci-lint and Trivy ("version:" in ci.yml)
+#   - Node.js ("node-version:" in ci.yml and cd.yml)
+
+version: 2
+updates:
+  # Actions are pinned to a commit SHA. Dependabot updates the SHA and the
+  # version comment behind it.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+
+  - package-ecosystem: gomod
+    directory: /go-services
+    schedule:
+      interval: weekly
+    groups:
+      go:
+        patterns: ["*"]
+
+  - package-ecosystem: npm
+    directory: /e2e
+    schedule:
+      interval: weekly
+    groups:
+      npm:
+        patterns: ["*"]
+
+  # Base images in Dockerfile and Dockerfile.dev.
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      docker:
+        patterns: ["*"]
+
+  - package-ecosystem: docker-compose
+    directories:
+      - /
+      - /infra/monitoring
+    schedule:
+      interval: weekly
+    groups:
+      compose:
+        patterns: ["*"]
+    ignore:
+      # A new major version of Postgres can't read the old data directory.
+      # It needs a dump and restore, so do that upgrade by hand.
+      - dependency-name: postgres
+        update-types: ["version-update:semver-major"]
+
+  # Always run `terraform plan` before merging these (see infrastructure.md).
+  - package-ecosystem: terraform
+    directory: /infra/terraform
+    schedule:
+      interval: weekly
+    groups:
+      terraform:
+        patterns: ["*"]
