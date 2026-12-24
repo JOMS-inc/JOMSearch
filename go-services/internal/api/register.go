@@ -96,7 +96,7 @@ func registerUser(db *sql.DB, w http.ResponseWriter, r *http.Request, in registe
 		return http.StatusInternalServerError, "database error"
 	}
 
-	if err := loginSession(w, r, in.email); err != nil {
+	if err := loginSession(w, r, in.email, string(hash)); err != nil {
 		return http.StatusInternalServerError, "internal error"
 	}
 	metrics.Registrations.WithLabelValues("success").Inc()
