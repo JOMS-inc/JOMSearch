@@ -16,8 +16,20 @@ import (
 
 var (
 	sessionSecret = loadSessionSecret()
-	store         = sessions.NewCookieStore(sessionSecret)
+	store         = newSessionStore(sessionSecret)
 )
+
+// newSessionStore sets the cookie flags itself, because the library's defaults
+// let JavaScript read the cookie and send it with requests from other sites.
+func newSessionStore(secret []byte) *sessions.CookieStore {
+	s := sessions.NewCookieStore(secret)
+	s.Options.HttpOnly = true // JavaScript can't read it, so an XSS bug can't steal it
+	s.Options.Secure = true   // HTTPS only (browsers make an exception for localhost)
+	// Lax: not sent when another site posts a form to us, but still sent when
+	// someone follows a link here. Strict would make them look logged out.
+	s.Options.SameSite = http.SameSiteLaxMode
+	return s
+}
 
 // dbConn is set once at startup via SetDB so currentUser can look up the
 // full user record (id, username, email) behind a session.
