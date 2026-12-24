@@ -10,7 +10,7 @@
 
 -- +goose Up
 UPDATE users
-SET password = '!locked'
+SET password = '!locked' -- NOSONAR: not a credential, no password matches it
 WHERE must_change_password;
 
 -- +goose Down
