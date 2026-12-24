@@ -4,6 +4,7 @@ import (
 	"crypto/md5"
 	"database/sql"
 	"encoding/hex"
+	"fmt"
 	"testing"
 
 	"golang.org/x/crypto/bcrypt"
@@ -96,64 +97,76 @@ func migrateAgainFrom(t *testing.T, conn *sql.DB, version int) {
 	}
 }
 
-func TestMigrationLocksOnlyFlaggedUsers(t *testing.T) {
+// TestMigrationLocksOnlyLeakedAccounts: only the 9 leaked accounts may be
+// locked, and only while they are still flagged. Everyone else, including
+// other flagged users, must be left exactly as they were.
+func TestMigrationLocksOnlyLeakedAccounts(t *testing.T) {
 	conn := testdb.New(t)
-
-	sum := md5.Sum([]byte("made-up password"))
-	md5Hash := hex.EncodeToString(sum[:])
-	bcryptHash, err := bcrypt.GenerateFromPassword([]byte("made-up password"), bcrypt.MinCost)
-	if err != nil {
+	// The seeded admin user has id 1, which this test needs.
+	if _, err := conn.Exec(`DELETE FROM users`); err != nil {
 		t.Fatal(err)
 	}
 
-	type user struct {
-		email, password string
-		flagged         bool
+	sum := md5.Sum([]byte("made-up password"))
+	md5Hash := hex.EncodeToString(sum[:])
+	b, err := bcrypt.GenerateFromPassword([]byte("made-up password"), bcrypt.MinCost)
+	if err != nil {
+		t.Fatal(err)
 	}
-	before := map[string]user{
-		"flagged-md5":    {"flagged-md5@example.com", md5Hash, true},
-		"flagged-bcrypt": {"flagged-bcrypt@example.com", string(bcryptHash), true}, // upgraded by a login, never changed
-		"normal":         {"normal@example.com", string(bcryptHash), false},
-		"cleared":        {"cleared@example.com", string(bcryptHash), true}, // the flag is cleared below
+	bcryptHash := string(b)
+
+	users := []struct {
+		id         int
+		password   string
+		flagged    bool
+		wantLocked bool
+	}{
+		// Leaked and still flagged, whatever the password looks like.
+		{1, md5Hash, true, true},
+		{3, md5Hash, true, true},
+		{4, md5Hash, true, true},
+		{5, md5Hash, true, true},
+		{6, md5Hash, true, true},
+		{7, md5Hash, true, true},
+		{8, bcryptHash, true, true}, // logged in, which upgraded the hash, but never chose a new password
+		{10, "plain", true, true},
+		// Leaked, but has chosen a new password since.
+		{9, bcryptHash, false, false},
+		// Flagged after the breach, but not in the leaked file.
+		{2, bcryptHash, true, false},
+		{11, bcryptHash, true, false},
+		{500, md5Hash, true, false},
+		// Not flagged and not leaked.
+		{501, bcryptHash, false, false},
 	}
-	for name, u := range before {
+	for _, u := range users {
 		if _, err := conn.Exec(
-			`INSERT INTO users (username, email, password, must_change_password) VALUES ($1, $2, $3, $4)`,
-			name, u.email, u.password, u.flagged,
+			`INSERT INTO users (id, username, email, password, must_change_password) VALUES ($1, $2, $3, $4, $5)`,
+			u.id, fmt.Sprintf("user%d", u.id), fmt.Sprintf("user%d@example.com", u.id), u.password, u.flagged,
 		); err != nil {
 			t.Fatal(err)
 		}
 	}
 
-	// "cleared" was flagged and has since chosen a new password, the way
-	// ChangePasswordSubmitHandler stores it.
-	newHash, err := bcrypt.GenerateFromPassword([]byte("another made-up password"), bcrypt.MinCost)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := conn.Exec(
-		`UPDATE users SET password = $1, must_change_password = FALSE WHERE username = 'cleared'`, string(newHash),
-	); err != nil {
-		t.Fatal(err)
-	}
-
 	migrateAgainFrom(t, conn, 3)
 
-	want := map[string]user{
-		"flagged-md5":    {"flagged-md5@example.com", "!locked", true},
-		"flagged-bcrypt": {"flagged-bcrypt@example.com", "!locked", true},
-		"normal":         before["normal"],
-		"cleared":        {"cleared@example.com", string(newHash), false},
-	}
-	for name, w := range want {
-		var got user
+	for _, u := range users {
+		want := u.password
+		if u.wantLocked {
+			want = "!locked"
+		}
+		var username, email, password string
+		var flagged bool
 		if err := conn.QueryRow(
-			`SELECT email, password, must_change_password FROM users WHERE username = $1`, name,
-		).Scan(&got.email, &got.password, &got.flagged); err != nil {
+			`SELECT username, email, password, must_change_password FROM users WHERE id = $1`, u.id,
+		).Scan(&username, &email, &password, &flagged); err != nil {
 			t.Fatal(err)
 		}
-		if got != w {
-			t.Errorf("%s: got %+v, want %+v", name, got, w)
+		if password != want || flagged != u.flagged {
+			t.Errorf("id %d: password %q, flagged %v; want %q, %v", u.id, password, flagged, want, u.flagged)
+		}
+		if username != fmt.Sprintf("user%d", u.id) || email != username+"@example.com" {
+			t.Errorf("id %d: username or email changed to %q, %q", u.id, username, email)
 		}
 	}
 }

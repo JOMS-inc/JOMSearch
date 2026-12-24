@@ -158,56 +158,23 @@ Restore a pulled dump: copy it to the app VM, then `docker compose -f docker-com
 
 Both copies live in the same Azure region. A copy outside Azure would be the next step.
 
-## Recovering a locked account
+## Locked accounts
 
-Migration `00003_lock_flagged_users.sql` locks every account that was still flagged with `must_change_password`. Its password hash is replaced with `!locked`, which no password matches. Without this, anyone who cracked a leaked hash could log in with the old password and choose the new one before the owner did.
+Migration `00003_lock_leaked_accounts.sql` locks the 9 accounts from the old SQLite file in our git history, as long as they are still flagged with `must_change_password`. It replaces the password hash with `!locked`, which no password matches. Flagging alone was not enough: the change-password page only asks for the current password, and that is what leaked.
 
-The owner sees "Invalid username or password." and has to contact us, for example through a GitHub issue. Issues are public, so ask them not to write their username or email there.
-
-**Before you recover any account,** the fix that logs out all other sessions on a password change must be live. Without it, a session an attacker opened before the lock works again as soon as the owner has chosen a new password.
-
-**1. Verify the owner.** Usernames, emails and old passwords have all leaked, so knowing them proves nothing.
-
-- Look up the account and send a random one-time code to the email **stored in the database**, never to an address the person gives you. They must send the code back.
-- If they can't read that mailbox, a team member who knows them personally can confirm it is their account, in person or on a video call.
-- If neither works, don't unlock the account. They can register a new one.
-
-**2. Make a temporary password and its bcrypt hash** on your own machine. `htpasswd` asks for the password, so it doesn't end up in the shell history:
+To open one again, make a temporary password and its bcrypt hash:
 
 ```sh
 openssl rand -base64 15
 docker run --rm -it httpd:2.4-alpine htpasswd -nBC 10 temp   # the hash is the part after "temp:"
 ```
 
-**3. Store the hash and keep the flag on.** Fill in the user id and the hash in the block below, then run it on the app VM:
-
-```sh
-cd ~/JOMSearch && docker compose -f docker-compose.prod.yml exec db psql -U jomsearch -d jomsearch
-```
+Then fill in the id and the hash, and run this in `psql` on the app VM. It must say `UPDATE 1`:
 
 ```sql
-\set id 0
-\set hash 'paste the hash here'
-BEGIN;
-UPDATE users SET password = :'hash', must_change_password = TRUE
-WHERE id = :'id' AND password = '!locked';
+UPDATE users SET password = 'HASH', must_change_password = TRUE WHERE id = 0 AND password = '!locked';
 ```
 
-It must say `UPDATE 1`. Then run `COMMIT;`, otherwise `ROLLBACK;`.
+The temporary password only gives access to the change-password page until a new one is chosen.
 
-`UPDATE 0` means the id is wrong or the account isn't locked. If it isn't locked, someone has already chosen a new password with the leaked one, and that may not have been the owner. With the owner verified, lock the account yourself and run the block above again:
-
-```sql
-UPDATE users SET password = '!locked', must_change_password = TRUE WHERE id = :'id';
-```
-
-**4. Hand it over.** Send the temporary password through the channel you verified in step 1. When the owner logs in, they can only reach the change-password page until they have chosen a new password.
-
-**5. Check that it was used.** After 24 hours, lock the account again if it is still flagged (fill in the id first). `UPDATE 0` means the owner has chosen a new password:
-
-```sql
-\set id 0
-UPDATE users SET password = '!locked' WHERE id = :'id' AND must_change_password;
-```
-
-Write down the user id, the date, who did it and how the owner was verified. Leave out usernames, emails, passwords and hashes.
+These are course accounts without real people behind them. In a real system we would verify the owner first, for example with a one-time code to the email in the database. Knowing the username, email or old password proves nothing, because those leaked.

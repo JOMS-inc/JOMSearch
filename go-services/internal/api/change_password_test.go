@@ -20,20 +20,20 @@ import (
 const oldPassword = "made-up old password"
 
 // addUser inserts a user whose password is oldPassword, stored as bcrypt.
-func (a *testApp) addUser(t *testing.T, username string, flagged bool) {
+func (a *testApp) addUser(t *testing.T, id int, username string, flagged bool) {
 	t.Helper()
 	hash, err := bcrypt.GenerateFromPassword([]byte(oldPassword), bcrypt.MinCost)
 	if err != nil {
 		t.Fatal(err)
 	}
-	a.addUserWithHash(t, username, string(hash), flagged)
+	a.addUserWithHash(t, id, username, string(hash), flagged)
 }
 
-func (a *testApp) addUserWithHash(t *testing.T, username, hash string, flagged bool) {
+func (a *testApp) addUserWithHash(t *testing.T, id int, username, hash string, flagged bool) {
 	t.Helper()
 	if _, err := a.db.Exec(
-		`INSERT INTO users (username, email, password, must_change_password) VALUES ($1, $2, $3, $4)`,
-		username, username+"@example.com", hash, flagged,
+		`INSERT INTO users (id, username, email, password, must_change_password) VALUES ($1, $2, $3, $4, $5)`,
+		id, username, username+"@example.com", hash, flagged,
 	); err != nil {
 		t.Fatal(err)
 	}
@@ -100,8 +100,8 @@ func changeForm(current, newPassword, repeat string) url.Values {
 
 func TestFlaggedUserOnlyReachesChangePassword(t *testing.T) {
 	app := newTestApp(t)
-	app.addUser(t, "flagged", true)
-	app.addUser(t, "normal", false)
+	app.addUser(t, 500, "flagged", true)
+	app.addUser(t, 501, "normal", false)
 	app.mustLogin(t, "flagged", oldPassword, "/change-password")
 
 	for _, path := range []string{"/", "/search?q=go", "/api/search?q=go", "/about", "/weather", "/api/weather", "/login", "/register", "/go"} {
@@ -128,7 +128,7 @@ func TestFlaggedUserOnlyReachesChangePassword(t *testing.T) {
 
 func TestChangePasswordRejectsBadInput(t *testing.T) {
 	app := newTestApp(t)
-	app.addUser(t, "flagged", true)
+	app.addUser(t, 500, "flagged", true)
 	app.mustLogin(t, "flagged", oldPassword, "/change-password")
 	before, _ := app.credentials(t, "flagged")
 
@@ -172,7 +172,7 @@ func TestChangePasswordRequiresLogin(t *testing.T) {
 func TestChangePasswordReplacesOldPassword(t *testing.T) {
 	const newPassword = "made-up new password"
 	app := newTestApp(t)
-	app.addUser(t, "flagged", true)
+	app.addUser(t, 500, "flagged", true)
 	app.mustLogin(t, "flagged", oldPassword, "/change-password")
 
 	status, path := app.postFormPath(t, "/change-password", changeForm(oldPassword, newPassword, newPassword))
@@ -196,8 +196,10 @@ func TestLockedAccountRejectsLeakedPassword(t *testing.T) {
 	app := newTestApp(t)
 	sum := md5.Sum([]byte(oldPassword))
 	leaked := hex.EncodeToString(sum[:])
-	app.addUserWithHash(t, "active", leaked, true)
-	app.addUserWithHash(t, "dormant", leaked, true)
+	// Ids 3 and 4 are among the 9 leaked accounts that migration 3 locks.
+	app.addUserWithHash(t, 3, "active", leaked, true)
+	app.addUserWithHash(t, 4, "dormant", leaked, true)
+	app.addUser(t, 500, "other", true) // flagged, but not one of the leaked accounts
 
 	// Before the lock the leaked password works, so the checks below prove
 	// that the migration is what stops it.
@@ -236,6 +238,9 @@ func TestLockedAccountRejectsLeakedPassword(t *testing.T) {
 			t.Errorf("%s, API login: status %d, want 401", username, status)
 		}
 	}
+
+	// Other flagged users can still log in and must choose a new password.
+	app.newBrowser(t).mustLogin(t, "other", oldPassword, "/change-password")
 
 	// A session opened before the lock can't choose a new password either.
 	locked, _ := app.credentials(t, "active")
