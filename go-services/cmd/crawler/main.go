@@ -26,7 +26,7 @@ import (
 func main() {
 	dbURL := flag.String("db", getEnv("DATABASE_URL", "postgres://postgres:postgres@localhost:5432/jomsearch?sslmode=disable"), "PostgreSQL connection URL")
 	logPath := flag.String("log", getEnv("SEARCH_LOG", "../logs/searches.log"), "search log written by the web app")
-	maxTerms := flag.Int("max-terms", 20, "most search terms to fetch in this run")
+	maxTerms := flag.Int("max-terms", 300, "most search terms to fetch in this run")
 	perTerm := flag.Int("per-term", 5, "articles to fetch per search term")
 	delay := flag.Duration("delay", time.Second, "pause between requests to Wikipedia")
 	refresh := flag.Duration("refresh", 7*24*time.Hour, "crawl a term again after this long")
@@ -68,12 +68,16 @@ func run(logger *slog.Logger, dbURL, logPath string, maxTerms, perTerm int, dela
 		PagesPerTerm: perTerm,
 		Delay:        delay,
 		Refresh:      refresh,
+		Backoff:      30 * time.Second, // 30s + 60s outlasts Wikipedia's per-minute limits
 	}
 
 	// Stop cleanly on Ctrl+C or `docker stop`; finished terms are already saved.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	if os.Getenv("CRAWLER_CONTACT") == "" {
+		logger.Warn("CRAWLER_CONTACT not set: Wikipedia allows 10 requests a minute without contact details, 200 with them")
+	}
 	logger.Info("starting", "distinct_searches", len(terms), "max_terms", maxTerms)
 	st, err := c.Run(ctx, terms, maxTerms)
 	logger.Info("done", "terms", st.Terms, "skipped", st.Skipped, "failed", st.Failed, "new_pages", st.Pages)

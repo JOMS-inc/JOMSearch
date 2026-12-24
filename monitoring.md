@@ -96,6 +96,15 @@ Prometheus (PromQL in parentheses) and `~/crawler.log` on the app VM.
   adds 8–49 pages a night. Fix: stop the run (or honour `Retry-After`) on the
   first 429 instead of carrying on, and spread requests out more.
 
+- **2026-12-24: the crawler repeated the same searches.** Of 9,268 distinct
+  searches, only 160 had ever been crawled (`SELECT count(*) FROM
+  crawled_terms`), and all 68 terms from the last 7 days were repeats. Terms
+  older than 7 days went back to the front of the queue, so new pages fell from
+  about 40 a night in November to 1–3. The 429s had a second cause: the crawler
+  sent no contact details, and Wikipedia allows such clients 10 requests a
+  minute instead of 200. Fixed: new searches go first, the User-Agent has a
+  contact URL, and the crawler waits for `Retry-After`.
+
 - **2026-12-09: the click-through rate has no data.** `/go` counts clicks
   correctly (one test click showed up as
   `jomsearch_result_clicks_total{rank="1"}`), but before that the metric did
