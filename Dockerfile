@@ -15,7 +15,7 @@ RUN CGO_ENABLED=0 go build -o server ./cmd/search-api && \
     CGO_ENABLED=0 go build -o crawler ./cmd/crawler && \
     CGO_ENABLED=0 go build -o sqlite2pg ./cmd/sqlite2pg
 
-FROM alpine:3.22
+FROM alpine:3.25
 
 # The base image can lag behind Alpine's security fixes (Trivy in CI flags
 # them), so pull in the fixed package versions at build time.
