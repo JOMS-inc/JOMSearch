@@ -118,6 +118,63 @@ func TestSessionWithoutFingerprintIsRejected(t *testing.T) {
 	}
 }
 
+// The browser must keep the session cookie away from JavaScript, plain HTTP and
+// requests that other sites make. This covers every place that sets the cookie.
+func TestSessionCookieAttributes(t *testing.T) {
+	const pw, newPW = "made-up password", "made-up new password"
+	app := newTestApp(t)
+	// Look at each response itself instead of following its redirect.
+	app.client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+
+	steps := []struct {
+		name, method, path string
+		form               url.Values
+		wantMaxAge         int
+	}{
+		{"register", http.MethodPost, "/register", url.Values{
+			"username": {"bob"}, "email": {"bob@example.com"}, "password": {pw}, "password2": {pw},
+		}, 30 * 24 * 60 * 60},
+		{"login", http.MethodPost, "/login", url.Values{"username": {"bob"}, "password": {pw}}, 30 * 24 * 60 * 60},
+		{"change password", http.MethodPost, "/change-password", url.Values{
+			"current_password": {pw}, "new_password": {newPW}, "new_password2": {newPW},
+		}, 30 * 24 * 60 * 60},
+		{"logout", http.MethodGet, "/logout", nil, -1}, // -1: the browser deletes the cookie
+	}
+	for _, step := range steps {
+		if step.name == "login" {
+			// The login page only redirects someone who is already logged in.
+			jar, err := cookiejar.New(nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			app.client.Jar = jar
+		}
+		req, err := http.NewRequest(step.method, app.srv.URL+step.path, strings.NewReader(step.form.Encode()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		resp, err := app.client.Do(req)
+		if err != nil {
+			t.Fatalf("%s: %v", step.name, err)
+		}
+		_ = resp.Body.Close()
+
+		cookies := resp.Cookies()
+		if len(cookies) != 1 || cookies[0].Name != "session" {
+			t.Fatalf("%s: status %d with %d cookies, want only the session cookie", step.name, resp.StatusCode, len(cookies))
+		}
+		c := cookies[0]
+		if !c.HttpOnly || !c.Secure || c.SameSite != http.SameSiteLaxMode {
+			t.Errorf("%s: HttpOnly %v, Secure %v, SameSite %v; want true, true, Lax (%v)",
+				step.name, c.HttpOnly, c.Secure, c.SameSite, http.SameSiteLaxMode)
+		}
+		if c.Path != "/" || c.MaxAge != step.wantMaxAge {
+			t.Errorf("%s: Path %q, MaxAge %d; want \"/\", %d", step.name, c.Path, c.MaxAge, step.wantMaxAge)
+		}
+	}
+}
+
 // raceWithLock runs request while another transaction has already set the
 // user's password to newer but not committed yet. The request reads the old
 // hash, waits for the row lock when it writes, and then sees the new value.
