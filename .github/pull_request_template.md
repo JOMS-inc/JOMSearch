@@ -8,8 +8,8 @@
 
 ## Checklist
 
-- [ ] Branch follows Gitflow (`feature/`, `bugfix/`, `release/`, `hotfix/`) and targets the right base
-- [ ] `gofmt -l .`, `go vet ./...` and `golangci-lint run` pass (the pre-push hook runs them)
+- [ ] Branch name starts with `feature/`, `bugfix/`, `hotfix/`, `docs/` or `chore/`, and the pull request targets `main`
+- [ ] `gofmt -l .`, `go vet ./...` and `golangci-lint run` pass (the pre-push hook runs the first two and the Go tests)
 - [ ] New or changed behaviour is covered by a test
 - [ ] New routes have swag annotations and `go generate ./cmd/search-api` was run (updates `go-services/api/swagger.json`)
 - [ ] Schema changes are a new migration file, not an edit to a merged one
