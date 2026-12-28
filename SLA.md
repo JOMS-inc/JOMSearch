@@ -4,7 +4,7 @@
 **Provider:** JOMS (student DevOps team)
 **Valid from:** 2026-11-27, until the end of the exam period
 
-JOMSearch runs on one VM with a free-tier database and is run by students alongside their studies. The targets below are set to match that, so they are deliberately modest.
+JOMSearch and its database run on one VM, and it is run by students alongside their studies. The targets below are set to match that, so they are deliberately modest.
 
 ## 1. Service scope
 
