@@ -43,7 +43,7 @@ services:
   # Monitoring, same as production but with ports open for local testing:
   # Prometheus http://localhost:9090, Grafana http://localhost:3000 (admin/admin).
   prometheus:
-    image: prom/prometheus:v3.5.0
+    image: prom/prometheus:v3.17.0
     ports:
       - "9090:9090"
     volumes:
@@ -53,7 +53,7 @@ services:
       - app
 
   grafana:
-    image: grafana/grafana:12.1.0
+    image: grafana/grafana:13.4.1
     ports:
       - "3000:3000"
     environment:
